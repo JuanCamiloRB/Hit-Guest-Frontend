@@ -256,3 +256,58 @@ describe("contrato 2026-09-02: in_review y abandoned como fallos reintentables",
         })).toEqual({ status: "pending" })
     })
 })
+
+describe("contrato 2026-11-26: el mensaje preciso del backend (`failureMessages`)", () => {
+    const ocrRejected = (failureMessages: unknown) => normalizeVerificationResult({
+        verification: {
+            status: "ocr_rejected",
+            currentStep: "rejected",
+            canRetry: true,
+            attemptsRemaining: 2,
+            failureReason: "document_image_quality",
+            failureMessages,
+        },
+    })
+
+    it("conserva los mensajes del intento, en orden, sin vacíos ni duplicados", () => {
+        const out = ocrRejected([
+            { code: "critical_field_error", message: "No pudimos leer tus nombres y tus apellidos." },
+            { code: "x", message: "   " },
+            { code: "critical_field_error", message: "No pudimos leer tus nombres y tus apellidos." },
+            { code: "y", message: "Toma otra foto del frente." },
+            { code: "z" },
+        ])
+        expect(out.failureMessages).toEqual([
+            "No pudimos leer tus nombres y tus apellidos.",
+            "Toma otra foto del frente.",
+        ])
+        // El resto de la decisión no cambia.
+        expect(out).toMatchObject({ status: "failed", retryable: true, failureReason: "document_image_quality", attemptsRemaining: 2 })
+    })
+
+    it("también en el rechazo de Didit (in_review), con `failure_messages` en snake_case", () => {
+        const out = normalizeVerificationResult({
+            verification: {
+                status: "in_review", currentStep: "rejected", can_retry: true,
+                failure_reason: "document_not_approved",
+                failure_messages: [{ code: "document_not_approved", message: "No pudimos validar tu documento." }],
+            },
+        })
+        expect(out.failureMessages).toEqual(["No pudimos validar tu documento."])
+    })
+
+    it("sin mensajes útiles no agrega la clave: el copy local sigue de respaldo", () => {
+        for (const value of [undefined, null, [], [{ code: "x", message: "" }], "texto suelto"]) {
+            expect(ocrRejected(value)).not.toHaveProperty("failureMessages")
+        }
+    })
+
+    it("la forma plana legacy también se normaliza", () => {
+        const out = normalizeVerificationResult({
+            status: "failed", retryable: true,
+            failureMessages: [{ message: "No pudimos leer el número que aparece junto a «NÚMERO»." }, { message: "" }],
+        })
+        expect(out.failureMessages).toEqual(["No pudimos leer el número que aparece junto a «NÚMERO»."])
+        expect(normalizeVerificationResult({ status: "failed", failureMessages: [] })).not.toHaveProperty("failureMessages")
+    })
+})

@@ -524,6 +524,14 @@ export interface VerificationResultResponse {
    */
   failureReason?: string
   /**
+   * Solo con status "failed": lo que el backend le dice al huésped sobre ESTE
+   * rechazo (`verification.failureMessages[].message`, contrato 2026-11-26),
+   * ya traducido y más preciso que el copy local por `failureReason` (nombra
+   * los datos que no se leyeron o la etiqueta junto a la que se buscó el
+   * número). Sin vacíos ni duplicados; ausente si no vino ninguno.
+   */
+  failureMessages?: string[]
+  /**
    * Intentos que le quedan al huésped EN ESTA reserva (contrato 2026-09-02).
    * Nunca hardcodear el máximo: lo define el backend. `undefined` con un
    * backend que aún no lo emite.

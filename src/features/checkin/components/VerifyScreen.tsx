@@ -424,7 +424,11 @@ export function VerifyScreen({
             if (outcome.status === "failed") {
                 stopPolling()
                 const retryable = outcome.retryable ?? false
-                const msg = describeVerificationFailure(outcome.failureReason, retryable)
+                // Contrato 2026-11-26: el backend dice qué falló en ESTE intento
+                // (qué datos no se leyeron, junto a qué etiqueta se buscó el
+                // número). Ese texto gana; el copy local por motivo es el respaldo.
+                const msg = outcome.failureMessages?.join(" ")
+                    || describeVerificationFailure(outcome.failureReason, retryable)
                 setFailureMessage(msg)
                 setFailureRetryable(retryable)
                 setFailureAttemptsRemaining(outcome.attemptsRemaining)
@@ -1197,6 +1201,13 @@ export function VerifyScreen({
                     {/* Pedido de Ricardo (2026-10-21): las gafas son un motivo común de
                         rechazo del face match. Solo donde hay selfie: la captura de
                         documento no toma ninguna. */}
+                    {/* Guía del contrato 2026-11-26: la mitad de los huéspedes no
+                        pasa al primer intento, casi siempre por la foto. Solo donde
+                        el huésped toma la foto del documento (en Didit, la guía es suya). */}
+                    {isDocumentFlow && (
+                        <> Apoya el documento <span className="font-semibold">sobre una superficie plana y oscura</span>,
+                            sin flash, completo y derecho, y sin dedos encima.</>
+                    )}
                     {!isCaptureMode && (
                         <> Para la selfie, <span className="font-semibold">quítate las gafas y la gorra</span>.</>
                     )}{" "}

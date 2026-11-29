@@ -33,14 +33,40 @@ interface RawVerification {
     attempts_remaining?: number
     failureReason?: string | null
     failure_reason?: string | null
+    // Contrato 2026-11-26: lo que se le dijo al huésped, ya traducido.
+    failureMessages?: unknown
+    failure_messages?: unknown
+}
+
+/**
+ * `failureMessages[].message` sin vacíos ni duplicados. Acepta también una
+ * lista de textos sueltos. `undefined` si no queda ninguno: el que llama cae al
+ * copy local, nunca a un mensaje vacío.
+ */
+export function readFailureMessages(raw: unknown): string[] | undefined {
+    if (!Array.isArray(raw)) return undefined
+    const messages: string[] = []
+    for (const item of raw) {
+        const text = typeof item === "string"
+            ? item
+            : item && typeof item === "object" ? (item as { message?: unknown }).message : undefined
+        if (typeof text !== "string") continue
+        const trimmed = text.trim()
+        if (trimmed !== "" && !messages.includes(trimmed)) messages.push(trimmed)
+    }
+    return messages.length > 0 ? messages : undefined
 }
 
 export function normalizeVerificationResult(raw: unknown): VerificationResultResponse {
     const body = (raw ?? {}) as Record<string, unknown>
 
-    // Forma plana legacy — se respeta tal cual.
+    // Forma plana legacy — se respeta tal cual, con los mensajes normalizados.
     if (body.status === "verified" || body.status === "kyc_required" || body.status === "failed") {
-        return body as unknown as VerificationResultResponse
+        const legacy = { ...body } as unknown as VerificationResultResponse
+        const legacyMessages = readFailureMessages(body.failureMessages ?? body.failure_messages)
+        if (legacyMessages) legacy.failureMessages = legacyMessages
+        else delete legacy.failureMessages
+        return legacy
     }
 
     const v = ((body.verification as RawVerification | undefined) ?? body) as RawVerification
@@ -54,6 +80,9 @@ export function normalizeVerificationResult(raw: unknown): VerificationResultRes
     const canRetry = v.canRetry ?? v.can_retry
     const attemptsRemaining = v.attemptsRemaining ?? v.attempts_remaining
     const backendFailureReason = v.failureReason ?? v.failure_reason ?? undefined
+    const failureMessages = readFailureMessages(v.failureMessages ?? v.failure_messages)
+    // Solo se agrega si vino: las pruebas y los consumidores comparan la forma.
+    const withMessages = failureMessages ? { failureMessages } : {}
 
     // El check-in ya terminado gana sobre todo lo demás, igual que en backend
     // (`is_checkin_completed` es la primera rama de `buildGuestVerificationStatus`).
@@ -102,6 +131,7 @@ export function normalizeVerificationResult(raw: unknown): VerificationResultRes
             retryable: canRetry ?? true,
             failureReason: backendFailureReason ?? "ocr_rejected",
             attemptsRemaining,
+            ...withMessages,
         }
     }
     if (currentStep === "rejected" || status === "rejected" || status === "fail" || status === "expired") {
@@ -118,6 +148,7 @@ export function normalizeVerificationResult(raw: unknown): VerificationResultRes
             retryable: canRetry ?? false,
             failureReason: backendFailureReason ?? legacyReason,
             attemptsRemaining,
+            ...withMessages,
         }
     }
 

@@ -1071,6 +1071,26 @@ describe("VerifyScreen — KYC directo (contrato 2026-10-08)", () => {
         expect(screen.getByRole("button", { name: /Repetir verificación/ })).toBeInTheDocument()
     })
 
+    it("con `failureMessages` (contrato 2026-11-26) el huésped lee el mensaje preciso del backend, no el copy local", async () => {
+        vi.useFakeTimers()
+        pendingMarker("kyc", KYC_URL)
+        mocks.checkVerificationResult.mockResolvedValue({
+            status: "failed", retryable: true, failureReason: "document_image_quality", attemptsRemaining: 1,
+            failureMessages: ["No pudimos leer tus nombres y tus apellidos. Toma otra foto del frente."],
+        })
+
+        render(<VerifyScreen reservationUuid="reservation" guestUuid="guest" basePath="/checkin/reservation" diditError="declined" />)
+        await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+        await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+
+        expect(screen.getByText(/No pudimos leer tus nombres y tus apellidos/)).toBeInTheDocument()
+        // El copy local por motivo ya no aparece: sería una segunda versión del fallo.
+        expect(screen.queryByText(/borrosa|mal iluminada/)).toBeNull()
+        // Lo demás no cambia: intentos y reintento siguen saliendo de canRetry.
+        expect(screen.getByText("Te queda 1 intento.")).toBeInTheDocument()
+        expect(screen.getByRole("button", { name: /Repetir verificación/ })).toBeInTheDocument()
+    })
+
     it("mientras el backend no confirma, muestra lo que dijo Didit como pista y no reabre la sesión consumida", async () => {
         vi.useFakeTimers()
         pendingMarker("kyc", KYC_URL)
@@ -1156,5 +1176,16 @@ describe("VerifyScreen — recomendación de no usar gafas en la selfie", () => 
         await screen.findByText("Sube tu documento")
         expect(screen.getByText(/limpia el lente de tu cámara/)).toBeInTheDocument()
         expect(screen.queryByText(/gafas/)).toBeNull()
+    })
+
+    it("donde el huésped toma la foto del documento, la guía de captura (contrato 2026-11-26)", async () => {
+        const flows: (typeof mocks.session.verification)[] = [{ type: "document_upload" }, { type: "document_capture", requiresBackImage: false }]
+        for (const verification of flows) {
+            mocks.session.verification = verification
+            const { unmount } = render(<VerifyScreen reservationUuid="reservation" guestUuid="guest" basePath="/checkin/reservation" />)
+            expect(await screen.findByText("sobre una superficie plana y oscura")).toBeInTheDocument()
+            expect(screen.getByText(/sin flash, completo y derecho, y sin dedos encima/)).toBeInTheDocument()
+            unmount()
+        }
     })
 })
