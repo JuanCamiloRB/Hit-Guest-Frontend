@@ -20,7 +20,9 @@ import { Icon } from "./icon"
  * `aria-expanded`/`aria-controls` sin trabajo de la pantalla. Cerrado, el
  * contenido no está en el DOM: una prueba que lo necesite abre primero.
  */
-type DisclosureProps = Omit<React.ComponentProps<typeof CollapsiblePrimitive.Root>, "children"> & {
+// `title` se quita de las props de Radix: es el atributo HTML (texto) y,
+// intersectado con el `title` de abajo, solo dejaba pasar texto.
+type DisclosureProps = Omit<React.ComponentProps<typeof CollapsiblePrimitive.Root>, "children" | "title"> & {
     title: React.ReactNode
     variant?: "row" | "inline"
     children: React.ReactNode

@@ -69,6 +69,13 @@ interface RequestOptions extends RequestInit {
      * this flag exists to prevent.
      */
     appAuth?: boolean
+    /**
+     * `false` devuelve el cuerpo ENTERO (`{data, meta, …}`). Por omisión se
+     * desenvuelve `data`, y con eso se pierde `meta`: el endpoint de intentos de
+     * verificación (contrato 2026-11-26) trae ahí los intentos usados, el máximo
+     * y los días de retención.
+     */
+    unwrapData?: boolean
 }
 
 export async function request<T>(
@@ -142,7 +149,7 @@ export async function request<T>(
     }
 
     // Support both { data: T } and direct T responses
-    if (data && typeof data === "object" && "data" in data) {
+    if (options?.unwrapData !== false && data && typeof data === "object" && "data" in data) {
         const nested = (data as { data?: unknown }).data
         if (nested !== undefined) return nested as T
     }

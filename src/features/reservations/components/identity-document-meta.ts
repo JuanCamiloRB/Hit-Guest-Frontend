@@ -148,6 +148,19 @@ function capturedByLabel(capturedBy: IdentityCapturedBy | null): string | null {
  * hora daría un valor desplazado y con toda la pinta de ser correcto. La fecha
  * sola no tiene ese problema y es lo que el PM necesita.
  */
+/**
+ * Fecha y hora de un ISO-8601 con zona, en el formato de la ficha
+ * («26 nov 2026, 6:56 p. m.»), en la zona del navegador del PM. Una sola
+ * función para toda la tarjeta de documentos: verificado, exoneración e
+ * intentos (contrato 2026-11-26). `null` si no hay fecha válida.
+ */
+export function formatDateTime(value?: string | null): string | null {
+    if (!value) return null
+    const date = new Date(value)
+    if (Number.isNaN(date.getTime())) return null
+    return new Intl.DateTimeFormat("es-CO", { dateStyle: "medium", timeStyle: "short" }).format(date)
+}
+
 export function formatCapturedAt(value: string | null): string | null {
     if (!value) return null
     const [datePart] = value.split(" ")
@@ -262,6 +275,10 @@ export function describeImageFailures(doc: GuestIdentityDocument): string | null
 
 /** Copy del fallo de UNA imagen. `httpStatus` indefinido = fallo de red. */
 export function describeImageError(httpStatus?: number): { short: string; detail: string } {
+    // 0 = la URL no es del origen de la API y no se pidió (`requireApiOrigin`).
+    if (httpStatus === 0) {
+        return { short: "No disponible", detail: "La dirección de la imagen no es de HIT; no se descargó." }
+    }
     if (httpStatus === 404) {
         return { short: "No disponible", detail: "El backend no tiene esta cara del documento." }
     }

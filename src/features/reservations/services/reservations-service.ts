@@ -25,6 +25,12 @@ import {
     type ReservationOrigin,
 } from "../lib/reservation-origin"
 import { readCheckinLinkDelivery, type CheckinLinkDeliveryStatus } from "../lib/checkin-link-delivery-status"
+import {
+    readAttemptsResponse,
+    readLatestRejection,
+    type AttemptsMeta,
+    type VerificationAttempt,
+} from "../lib/verification-attempts"
 import { readDigitalContract } from "../lib/digital-contract"
 import { readPriceDeclaration, type GuestPriceDeclaration } from "../lib/guest-price-declaration"
 import { readCurrencyCode } from "@/lib/money"
@@ -332,6 +338,12 @@ export interface ReservationGuest {
      * acciones de reset/exoneración.
      */
     verificationSignals: GuestVerificationSignals
+    /**
+     * El último intento rechazado de ESTA reserva, con el motivo para el PM y
+     * la evidencia retenida (contrato 2026-11-26). `null` salvo con
+     * `currentStep: "rejected"`, y también con un backend anterior.
+     */
+    latestRejection: VerificationAttempt | null
 }
 
 /** Rutas legacy relativas a `/storage/`; las nuevas ya son absolutas. */
@@ -814,6 +826,7 @@ export class ReservationsService {
                             verifiedAt,
                             identityWaiver: readIdentityWaiver(panelRaw),
                             verificationSignals: readGuestVerificationSignals(panelRaw),
+                            latestRejection: readLatestRejection(panelRaw),
                         }
                     })
                     // Si el endpoint del PM trajo huéspedes y NINGUNO cruzó con el
@@ -915,6 +928,7 @@ export class ReservationsService {
                 ?? null,
             identityWaiver: readIdentityWaiver(g),
             verificationSignals: readGuestVerificationSignals(g),
+            latestRejection: readLatestRejection(g),
         }
     }
 
@@ -962,6 +976,26 @@ export class ReservationsService {
         const url = `${API_BASE}/reservations/${reservationUuid}/guests/${guestUuid}/verification/waiver`
         const r = await apiClient.delete<{ message?: string }>(url)
         return r?.message || "La exoneración fue revocada."
+    }
+
+    /**
+     * GET /reservations/{r}/guests/{g}/verification/attempts (contrato
+     * 2026-11-26): todos los intentos del huésped en esta reserva, del más
+     * nuevo al más viejo, sin paginar (backend toma los 50 más recientes del
+     * huésped y filtra los de esta). Exige `reservation.view`.
+     *
+     * `unwrapData: false` porque `meta` (usados, máximo, días de retención) se
+     * perdería al desenvolver `data`. 404 con `message` si el huésped no es de
+     * la reserva: sube como `ApiError`. `signal` la cancela al cerrar el panel.
+     */
+    async getVerificationAttempts(
+        reservationUuid: string,
+        guestUuid: string,
+        signal?: AbortSignal,
+    ): Promise<{ attempts: VerificationAttempt[]; meta: AttemptsMeta }> {
+        const url = `${API_BASE}/reservations/${encodeURIComponent(reservationUuid)}/guests/${encodeURIComponent(guestUuid)}/verification/attempts`
+        const raw = await apiClient.get<unknown>(url, { signal, unwrapData: false })
+        return readAttemptsResponse(raw)
     }
 
     /**

@@ -106,3 +106,55 @@ describe("AuthenticatedImage — ciclo de vida del blob", () => {
         expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:mock")
     })
 })
+
+describe("AuthenticatedImage — evidencia (contrato 2026-11-26)", () => {
+    const EVIDENCE = "https://guest.hit.tools/api/v1/reservations/r/guests/g/verification/attempts/41/evidence/front"
+
+    it("con `requireApiOrigin`, una URL de otro origen NO se descarga, ni anónima", async () => {
+        const fetchMock = vi.fn().mockResolvedValue(imageResponse())
+        vi.stubGlobal("fetch", fetchMock)
+
+        render(<AuthenticatedImage src="https://otro-host.com/evidence/front" alt="Intento — Frente" requireApiOrigin />)
+
+        expect(await screen.findByText("No disponible")).toBeInTheDocument()
+        expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it("con `requireApiOrigin` y el origen de la API, descarga con el Bearer y el idioma", async () => {
+        const fetchMock = vi.fn().mockResolvedValue(imageResponse())
+        vi.stubGlobal("fetch", fetchMock)
+
+        render(<AuthenticatedImage src={EVIDENCE} alt="Intento — Frente" requireApiOrigin />)
+
+        await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+        const [, init] = fetchMock.mock.calls[0]
+        expect(init.headers).toMatchObject({ Authorization: "Bearer pm-token", "X-Locale": expect.any(String) })
+        expect(init.cache).toBe("no-store")
+    })
+
+    it("un 404 con `message` JSON (evidencia purgada) muestra el texto del backend", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+            ok: false, status: 404,
+            headers: new Headers({ "content-type": "application/json" }),
+            json: async () => ({ message: "La evidencia de este intento ya se eliminó." }),
+        }))
+
+        render(<AuthenticatedImage src={EVIDENCE} alt="Intento — Frente" requireApiOrigin />)
+
+        expect(await screen.findByText("La evidencia de este intento ya se eliminó.")).toBeInTheDocument()
+    })
+
+    it("cancela la descarga al desmontar", async () => {
+        let signal: AbortSignal | undefined
+        vi.stubGlobal("fetch", vi.fn().mockImplementation((_url: string, init: RequestInit) => {
+            signal = init.signal ?? undefined
+            return new Promise(() => {})
+        }))
+
+        const { unmount } = render(<AuthenticatedImage src={EVIDENCE} alt="Intento — Frente" requireApiOrigin />)
+        await waitFor(() => expect(signal).toBeDefined())
+        expect(signal!.aborted).toBe(false)
+        unmount()
+        expect(signal!.aborted).toBe(true)
+    })
+})

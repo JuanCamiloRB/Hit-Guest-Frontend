@@ -272,6 +272,25 @@ describe("getGuests — panel-first cuando el backend trae `verification`", () =
         expect(guest.identityWaiver).toBeNull()
     })
 
+    it("mapea `latestRejection` (contrato 2026-11-26); sin él, `null`", async () => {
+        apiGet.mockResolvedValue({ data: [
+            panelGuest({ latestRejection: {
+                id: 41, outcome: "rejected", provider: "Advanced Verification",
+                explanations: [{ code: "document_not_approved", meaning: "El proveedor no aprobó el documento.", action: "Pide repetir." }],
+                detail: { codes: ["DOCUMENT_NOT_APPROVED"] },
+                evidence: { status: "none", images: { front: null, back: null, selfie: null } },
+            } }),
+            panelGuest({ guestProfile: { uuid: "guest-uuid-2", name: "Ana", lastname: "Ruiz" }, latestRejection: null }),
+        ] })
+
+        const [rejected, other] = await reservationsService.getGuests(RESERVATION)
+
+        expect(rejected.latestRejection).toMatchObject({
+            id: 41, outcome: "rejected", explanations: [{ meaning: "El proveedor no aprobó el documento.", action: "Pide repetir." }],
+        })
+        expect(other.latestRejection).toBeNull()
+    })
+
     it("mapea la exoneración vigente y no la promueve a verificado (QA 3 en el panel)", async () => {
         vi.stubGlobal("fetch", vi.fn())
         apiGet.mockResolvedValue({
@@ -345,5 +364,29 @@ describe("getGuests — panel-first cuando el backend trae `verification`", () =
         // Sin señales no se ofrece ninguna acción nueva: los endpoints tampoco existen.
         expect(guest.verificationSignals.reported).toBe(false)
         expect(guest.identityWaiver).toBeNull()
+    })
+})
+
+describe("getVerificationAttempts (contrato 2026-11-26)", () => {
+    it("pide el cuerpo entero (con `meta`), codifica los uuid y pasa el signal", async () => {
+        const controller = new AbortController()
+        apiGet.mockResolvedValue({
+            data: [{ id: 2, outcome: "rejected" }, { id: 1, outcome: "passed" }],
+            meta: { attemptsUsed: 1, attemptsRemaining: 2, maxAttempts: 3, retentionDays: 30 },
+        })
+
+        const out = await reservationsService.getVerificationAttempts("res 1", "guest/1", controller.signal)
+
+        expect(apiGet).toHaveBeenCalledWith(
+            expect.stringMatching(/\/reservations\/res%201\/guests\/guest%2F1\/verification\/attempts$/),
+            { signal: controller.signal, unwrapData: false },
+        )
+        expect(out.attempts.map((a) => [a.id, a.outcome])).toEqual([[2, "rejected"], [1, "passed"]])
+        expect(out.meta).toEqual({ attemptsUsed: 1, attemptsRemaining: 2, maxAttempts: 3, retentionDays: 30 })
+    })
+
+    it("un 404 sube tal cual (el `message` lo muestra el panel)", async () => {
+        apiGet.mockRejectedValue(Object.assign(new Error("El huésped no pertenece a esta reserva."), { status: 404 }))
+        await expect(reservationsService.getVerificationAttempts(RESERVATION, GUEST_UUID)).rejects.toMatchObject({ status: 404 })
     })
 })

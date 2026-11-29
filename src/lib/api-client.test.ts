@@ -126,3 +126,29 @@ describe("apiClient — 401 en modo soporte (contrato §5b)", () => {
         expect(mocks.endSupportSession).not.toHaveBeenCalled()
     })
 })
+
+describe("apiClient — unwrapData", () => {
+    const body = { data: [{ id: 1 }], meta: { attemptsUsed: 1, maxAttempts: 3 } }
+    beforeEach(() => {
+        vi.clearAllMocks()
+        mocks.token = "pm-session-token"
+        vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response(JSON.stringify(body), {
+            status: 200, headers: { "Content-Type": "application/json" },
+        })))
+    })
+
+    it("por omisión desenvuelve `data` como siempre", async () => {
+        await expect(request("/api/guest/x")).resolves.toEqual([{ id: 1 }])
+    })
+
+    it("con `unwrapData: false` devuelve el cuerpo entero, con `meta`", async () => {
+        await expect(request("/api/guest/x", { unwrapData: false })).resolves.toEqual(body)
+    })
+
+    it("con `unwrapData: false` un error sigue siendo ApiError", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ message: "No es de esta reserva." }), {
+            status: 404, headers: { "Content-Type": "application/json" },
+        })))
+        await expect(request("/api/guest/x", { unwrapData: false })).rejects.toMatchObject({ status: 404 })
+    })
+})

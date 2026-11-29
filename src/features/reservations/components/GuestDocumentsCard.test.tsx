@@ -59,6 +59,7 @@ function makeGuest(overrides: Partial<ReservationGuest> = {}): ReservationGuest 
         identityDocument: EMPTY_IDENTITY_DOCUMENT,
         identityWaiver: null,
         verificationSignals: EMPTY_VERIFICATION_SIGNALS,
+        latestRejection: null,
         ...overrides,
     }
 }

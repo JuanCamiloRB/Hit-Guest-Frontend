@@ -5,6 +5,7 @@ import { ImageOff } from "lucide-react"
 import { Icon } from "@/components/ui/icon"
 import { useAuthStore } from "@/lib/store/auth-store"
 import { CONFIG } from "@/lib/config"
+import { localeHeaders } from "@/lib/api-client"
 import { describeImageError } from "./identity-document-meta"
 import { Spinner } from "@/components/ui/loading-state"
 
@@ -13,6 +14,27 @@ interface AuthenticatedImageProps {
     src: string
     alt: string
     className?: string
+    /**
+     * Solo descarga si la URL es del origen de la API; si no, no hace ninguna
+     * petición y muestra «No disponible». Para la evidencia de verificación
+     * (contrato 2026-11-26), que SIEMPRE pide el Bearer del PM: una URL de
+     * otro origen no se descarga anónima.
+     */
+    requireApiOrigin?: boolean
+}
+
+const OFF_ORIGIN_STATUS = 0
+
+/** El `message` de un error JSON, solo si la respuesta lo trae como texto. */
+async function readErrorMessage(res: Response): Promise<string | null> {
+    if (!res.headers?.get?.("content-type")?.includes("application/json")) return null
+    try {
+        const body: unknown = await res.json()
+        const message = body && typeof body === "object" ? (body as { message?: unknown }).message : null
+        return typeof message === "string" && message.trim() !== "" ? message.trim() : null
+    } catch {
+        return null
+    }
 }
 
 /**
@@ -38,7 +60,7 @@ interface AuthenticatedImageProps {
  * vuelve a pedir. Un 404 significa que el fichero no está, así que reintentar
  * solo gastaría requests.
  */
-export function AuthenticatedImage({ src, alt, className }: AuthenticatedImageProps) {
+export function AuthenticatedImage({ src, alt, className, requireApiOrigin = false }: AuthenticatedImageProps) {
     const imageRequest = useMemo(() => {
         try {
             const apiOrigin = new URL(CONFIG.API_URL_GUEST).origin
@@ -55,31 +77,46 @@ export function AuthenticatedImage({ src, alt, className }: AuthenticatedImagePr
         src: string
         objectUrl: string | null
         status: "loaded" | "error"
-        /** Indefinido = falló la red, no el servidor. */
+        /** Indefinido = falló la red, no el servidor. `0` = otro origen, no se pidió. */
         httpStatus?: number
+        /** El `message` del backend en un error (p. ej. «la evidencia se eliminó»). */
+        message?: string | null
     } | null>(null)
 
     useEffect(() => {
         let revoked: string | null = null
         let mounted = true
+        const controller = new AbortController()
 
         const token = useAuthStore.getState().user?.token
-        const headers: Record<string, string> = { Accept: "image/*" }
+        // Idioma del PM: el `message` de un 404 llega en su idioma.
+        const headers: Record<string, string> = { Accept: "image/*", ...localeHeaders() }
         if (!imageRequest) return
+        const sameOrigin = imageRequest.resolvedUrl.origin === imageRequest.apiOrigin
+
+        if (requireApiOrigin && !sameOrigin) {
+            // Sin petición: el resultado se fija fuera del cuerpo síncrono del efecto.
+            queueMicrotask(() => {
+                if (mounted) setResult({ src, objectUrl: null, status: "error", httpStatus: OFF_ORIGIN_STATUS })
+            })
+            return () => { mounted = false }
+        }
 
         // Identity documents are account-scoped. Never fall back to the shared app
         // token, and never leak a PM bearer token to an external image host.
-        if (token && imageRequest.resolvedUrl.origin === imageRequest.apiOrigin) {
+        if (token && sameOrigin) {
             headers["Authorization"] = `Bearer ${token}`
         }
 
-        fetch(imageRequest.resolvedUrl.toString(), { headers, cache: "no-store" })
+        fetch(imageRequest.resolvedUrl.toString(), { headers, cache: "no-store", signal: controller.signal })
             .then(async (res) => {
                 if (!res.ok) {
                     // El status viaja al estado (no se lanza y se pierde) porque cada
                     // causa se le explica distinto al PM: un 404 es "esta cara del
-                    // documento no está", no "algo salió mal".
-                    if (mounted) setResult({ src, objectUrl: null, status: "error", httpStatus: res.status })
+                    // documento no está", no "algo salió mal". El `message` solo se
+                    // lee del origen de la API.
+                    const message = sameOrigin ? await readErrorMessage(res) : null
+                    if (mounted) setResult({ src, objectUrl: null, status: "error", httpStatus: res.status, message })
                     return
                 }
                 const blob = await res.blob()
@@ -94,9 +131,11 @@ export function AuthenticatedImage({ src, alt, className }: AuthenticatedImagePr
 
         return () => {
             mounted = false
+            // Una foto que ya no se ve no se sigue descargando.
+            controller.abort()
             if (revoked) URL.revokeObjectURL(revoked)
         }
-    }, [imageRequest, src])
+    }, [imageRequest, src, requireApiOrigin])
 
     if (!imageRequest) {
         return (
@@ -119,10 +158,10 @@ export function AuthenticatedImage({ src, alt, className }: AuthenticatedImagePr
         return (
             <div
                 className={`flex flex-col items-center justify-center gap-1 bg-sunk/50 p-2 text-center ${className ?? ""}`}
-                title={detail}
+                title={result.message ?? detail}
             >
                 <Icon icon={ImageOff} size="lg" className="text-ink-4" />
-                <span className="text-xs leading-tight text-ink-3">{short}</span>
+                <span className="line-clamp-3 text-xs leading-tight text-ink-3">{result.message ?? short}</span>
             </div>
         )
     }

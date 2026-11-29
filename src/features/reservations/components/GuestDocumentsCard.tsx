@@ -23,13 +23,15 @@ import {
     describeImageFailures,
     describeMissingImages,
     describePmUpload,
+    formatDateTime,
 } from "./identity-document-meta"
 import { GuestVerificationActions } from "./GuestVerificationActions"
 import { WaivedDocumentUploadDialog } from "./WaivedDocumentUploadDialog"
 import { canUploadWaivedDocuments } from "../lib/waiver-document-upload"
 import { FeedbackBanner } from "@/components/ui/feedback-banner"
 import { LoadingState } from "@/components/ui/loading-state"
-import { UnstyledButton } from "@/components/ui/unstyled-button"
+import { DocumentThumbnail } from "./DocumentThumbnail"
+import { LatestRejectionCard } from "./LatestRejectionCard"
 
 interface GuestDocumentsCardProps {
     reservationUuid: string
@@ -313,6 +315,18 @@ function GuestDocumentRow({
                 <FeedbackBanner tone="warning" density="compact">{imageFailuresNotice}</FeedbackBanner>
             )}
 
+            {/* Por qué se rechazó y qué hacer (contrato 2026-11-26): antes de las
+                acciones, porque decide cuál conviene (reiniciar, exonerar, soporte). */}
+            {guest.latestRejection && (
+                <LatestRejectionCard
+                    reservationUuid={reservationUuid}
+                    guestUuid={guest.uuid}
+                    guestName={fullName}
+                    attempt={guest.latestRejection}
+                    attemptsRemaining={guest.verificationSignals.attemptsRemaining}
+                />
+            )}
+
             {/* Acciones del PM sobre la verificación (contrato §5). El componente
                 decide solo si hay algo que ofrecer y se pinta vacío si no. */}
             <GuestVerificationActions
@@ -346,39 +360,5 @@ function GuestDocumentRow({
     )
 }
 
-function formatVerifiedAt(value?: string | null): string | null {
-    if (!value) return null
-    const date = new Date(value)
-    if (Number.isNaN(date.getTime())) return null
-    return new Intl.DateTimeFormat("es-CO", {
-        dateStyle: "medium",
-        timeStyle: "short",
-    }).format(date)
-}
-
-function DocumentThumbnail({
-    url,
-    label,
-    onClick,
-}: {
-    url: string
-    label: string
-    onClick: () => void
-}) {
-    return (
-        <UnstyledButton
-            onClick={onClick}
-            className="group relative aspect-3/2 overflow-hidden rounded-lg border border-rule bg-sunk transition-colors hover:border-primary/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        >
-            <AuthenticatedImage
-                src={url}
-                alt={label}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-            />
-            <div className="absolute inset-0 bg-transparent group-hover:bg-black/10 transition-colors" />
-            <span className="absolute bottom-1.5 left-2 text-xs font-bold text-white bg-black/50 px-1.5 py-0.5 rounded-xs">
-                {label}
-            </span>
-        </UnstyledButton>
-    )
-}
+/** Mismo formato en toda la tarjeta (ver `formatDateTime`). */
+const formatVerifiedAt = formatDateTime
