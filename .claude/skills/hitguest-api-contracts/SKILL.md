@@ -2424,6 +2424,92 @@ vista previa, «Procesando…», sin doble envío, aviso del PDF).
 «Fotos del documento subidas por X el F · sin verificar». La pastilla sigue
 «Verificación exonerada». Revocar avisa que se borran las fotos.
 
+## 2c-quater. Motivos de rechazo para el PM y evidencia retenida — contrato 2026-11-26 (backend rama `fix/rechazos-textract-evidencia`, plan `20261126_rechazos-textract-evidencia-y-motivos.md`; ✅ DESPLEGADO en `guest.hit.tools`, comprobado 2026-11-30; front IMPLEMENTADO 2026-11-30 sin commit, plan `.claude/plans/20261130_rechazos-verificacion-evidencia.md`)
+
+**Cómo quedó en el front:** lectura en `lib/verification-attempts.ts`
+(`latestRejection` en `mapPanelGuest`; `getVerificationAttempts` con
+`apiClient` `unwrapData: false`); `LatestRejectionCard` en la fila del huésped,
+`VerificationAttemptDetail` (cuerpo de cualquier intento) y
+`VerificationAttemptsSheet` (historial al abrir, plegable, pie solo con `meta`);
+`AuthenticatedImage` `requireApiOrigin` + abort + idioma + `message` del 4xx;
+portal: `failureMessages` en `verification-result.ts` gana sobre
+`FAILURE_COPY`. ⚠️ Desde `localhost` NINGUNA foto protegida carga (documento
+ni evidencia): el CORS del backend solo permite `https://app.hitguest.com`
+(comprobado 2026-11-30). No es del front; verificar fotos en el dominio
+desplegado.
+
+**Portal (sin cambio de forma):** `verification.failureMessages[].message` y el
+`message` del 422 del OCR son más precisos (`CRITICAL_FIELD_ERROR` nombra los
+campos, `DOCUMENT_NUMBER_UNREADABLE` la etiqueta impresa,
+`DOCUMENT_NUMBER_MISMATCH` repite el número REGISTRADO, nunca el leído). Los
+códigos no cambian. `DUPLICATE_DOCUMENT` por número llega desde la primera
+subida. Nada de lo del PM llega al portal.
+⚠️ Trampa del front: el 422 de la subida ya muestra `e.message`, pero el camino
+del reconciliador (`verification-result.ts` → `describeVerificationFailure`)
+usa SOLO el copy local por `failureReason` y no lee `failureMessages`.
+
+**Panel del PM:**
+- `GET /reservations/{r}/guests` → cada huésped trae `latestRejection` (✅ la
+  clave viene en todos; `null` salvo `currentStep: "rejected"` con intento de
+  esta reserva). Misma forma que un elemento de la lista de intentos.
+- `GET /reservations/{r}/guests/{g}/verification/attempts` (✅ 200, existe):
+  `data[]` del más nuevo al más viejo + `meta {attemptsUsed, attemptsRemaining,
+  maxAttempts, retentionDays}`. ⚠️ `apiClient` DESENVUELVE `data` y pierde
+  `meta`. 404 con `message` si el huésped no es de la reserva.
+- Intento: `id, createdAt, provider` (nombre visible, p. ej. «Advanced
+  Verification»), `method` (`session`|`document_upload`), `sessionType`,
+  `status`, `outcome` (`passed|in_progress|rejected|reset`), `countsAsAttempt`,
+  `errorType`, `failureReason`, `guestMessages[{code,message}]` (lo que vio el
+  huésped), `explanations[{code, meaning, action}]` (para el PM, ya traducido por
+  `X-Locale`; lista porque Didit da varios), `detail`, `evidence`.
+- `detail`: OCR propio = `{documentType, strategy, failedFields, numberLabel,
+  numberSource, layoutCorrected, faceSimilarity, faceThreshold, duplicateOf
+  (image|number), documentNumber {read, registered} | null}`; Didit = solo
+  `{codes}` (✅ observado).
+- `evidence {status: retained|unavailable|purged|none, retainedUntil, purgedAt,
+  images {front, back, selfie}}` (URL absoluta o `null`). 30 días. ✅ Didit
+  llega `none`.
+- `GET …/attempts/{id}/evidence/{front|back|selfie}`: blob con el Bearer del
+  PM (como `identity-documents`), `Cache-Control: private, no-store`,
+  `reservation.view`. 404 con `message`: intento ajeno, purgada
+  (`errors.verification_evidence.purged`) o lado no guardado (`…not_found`).
+
+**Observado 2026-11-30 (cuenta de prueba, 40 reservas):** un solo rechazo, de
+Didit (`in_review`, `document_not_approved`, `evidence: none`, `detail.codes`).
+Su lista trae 2 intentos (`rejected` el nuevo, `passed` el viejo) con
+`attemptsUsed: 1`. ⚠️ SIN PROBAR: ningún rechazo de Textract, así que el
+endpoint de fotos sigue sin verificarse en vivo.
+
+**Respuestas de backend (2026-11-30):**
+- **Rostro:** escala 0–100 (Rekognition, 2 decimales, p. ej. `42.37`).
+  `faceThreshold` hoy es siempre `60`. `FACE_MISMATCH` trae los dos (sin
+  coincidencia, `faceSimilarity: 0`); `NO_FACE_DETECTED` los trae en `null`;
+  cualquier otro rechazo o Didit, `null`.
+- **URLs de evidencia:** absolutas, armadas con el host y el esquema con que
+  se llamó a la API (prod `https://guest.hit.tools/...`). Se usan tal cual,
+  sin fijar dominio. No son públicas ni firmadas (`auth:sanctum` +
+  `reservation.view`): Bearer del PM y blob. ✅ Nuestro proxy
+  `api/guest/[...path]` NO reenvía `Host` ni `X-Forwarded-*`, así que
+  backend ve su propio host y las URLs salen con el origen de
+  `CONFIG.API_URL_GUEST`. ⚠️ Si alguien agrega esos encabezados al proxy, las
+  URLs saldrían con el dominio del front y se romperían.
+- **Lista de intentos:** sin paginación. Tope técnico: los 50 intentos más
+  recientes del huésped EN TODAS sus reservas, filtrados después por esta.
+- **Número del documento:** backend NO exige solo dígitos (texto de hasta 30
+  caracteres; compara quitando lo que no sea letra o dígito). El front NO
+  juzga `read`: decide por `errorType`.
+  - `DOCUMENT_NUMBER_UNREADABLE` = HIT no encontró un número (error de lectura
+    de HIT, no del huésped); `read` trae el texto leído.
+  - `DOCUMENT_NUMBER_MISMATCH` = se leyó un número y no coincide.
+  - ❌ El JSON de ejemplo del documento (§3.2) muestra «CÉDULA DE CIUDADANÍA»
+    como `MISMATCH`: era el comportamiento viejo. Hoy llega como `UNREADABLE`.
+- **Pasaporte tras 2 rechazos por calidad:** se cuenta por `failureReason ===
+  "document_image_quality"` (agrupa `LOW_QUALITY_IMAGE`,
+  `CRITICAL_FIELD_ERROR`, `DOCUMENT_NUMBER_UNREADABLE` y los motivos de calidad
+  de Didit; `document_glare` queda fuera), solo `cc`/`ti`. El portal NO puede
+  contarlo exacto (solo ve el último motivo): backend lo está resolviendo de su
+  lado. No implementar en el front hasta que llegue.
+
 ## 2d. Verificado ≠ check-in completado (columna CHECK-IN de la lista)
 
 ✅ **Son dos ejes distintos del contrato, y confundirlos ya costó un bug**
