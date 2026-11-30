@@ -3,6 +3,7 @@
 import { useEffect, useState, Suspense } from "react"
 import { useParams } from "next/navigation"
 import { PropertyForm } from "@/features/properties/components/PropertyForm"
+import { readLinkDeliveryConfigured } from "@/features/properties/lib/pending-checkin-links"
 import { propertiesService } from "@/features/properties/services/properties-service"
 import { listingsService } from "@/features/properties/services/listings-service"
 import { apiResponseToFormData } from "@/features/properties/types"
@@ -48,7 +49,11 @@ export default function EditPropertyPage() {
                 // Ensure uuid is preserved for the form's update logic
                 const formInitialData = {
                     ...formData,
-                    uuid: id
+                    uuid: id,
+                    // No es un campo del formulario y `apiResponseToFormData` lo
+                    // descarta: sin esto la ficha nunca avisaría de una propiedad
+                    // importada sin envío del link (contrato 2026-11-28).
+                    linkDeliveryConfigured: readLinkDeliveryConfigured(apiProperty),
                 }
                 
                 setProperty(formInitialData as any)

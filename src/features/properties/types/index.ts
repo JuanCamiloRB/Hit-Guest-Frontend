@@ -167,6 +167,8 @@ export interface PropertyApiResponse {
     statusRecordId?: number
     status_record_id?: number
     automations?: PropertyAutomation[]                  // Sideloaded
+    /** Contrato 2026-11-28: se lee con `readLinkDeliveryConfigured`. */
+    linkDeliveryConfigured?: boolean
     createdAt?: string
     updatedAt?: string
     deletedAt?: string | null

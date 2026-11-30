@@ -3,8 +3,17 @@ import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { Property } from "@/types"
 
-const mocks = vi.hoisted(() => ({ patch: vi.fn() }))
-vi.mock("../services/properties-service", () => ({ propertiesService: { patch: mocks.patch } }))
+const mocks = vi.hoisted(() => ({
+    patch: vi.fn(),
+    getPending: vi.fn(),
+    user: { current: null as { isAccountOwner?: boolean } | null },
+}))
+vi.mock("../services/properties-service", () => ({
+    propertiesService: { patch: mocks.patch, getPendingCheckinLinks: mocks.getPending, sendPendingCheckinLinks: vi.fn() },
+}))
+vi.mock("@/lib/store/auth-store", () => ({
+    useAuthStore: (select: (state: { user: unknown }) => unknown) => select({ user: mocks.user.current }),
+}))
 vi.mock("../hooks/usePropertyTypeLabel", () => ({ usePropertyTypeLabel: () => null }))
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock("@/features/reservations/services/reservations-service", () => ({
@@ -75,5 +84,35 @@ describe("PropertyCard — menú de gestión", () => {
         await user.click(triggers[0])
         expect(await screen.findByRole("menuitem", { name: "Automatizaciones" }))
             .toHaveAttribute("href", "/dashboard/properties/p-1?tab=automations")
+    })
+})
+
+describe("PropertyCard — importada sin envío del link (contrato 2026-11-28)", () => {
+    beforeEach(() => {
+        vi.clearAllMocks()
+        mocks.user.current = null
+        mocks.patch.mockResolvedValue({})
+        mocks.getPending.mockResolvedValue({ data: { pending: 4, reachable: 4, unreachable: 0, linkDeliveryConfigured: true } })
+    })
+
+    it("inactiva con `linkDeliveryConfigured: false`: llamado a configurar y después activar, con atajo", () => {
+        render(<PropertyCard property={{ ...property("INACTIVE"), linkDeliveryConfigured: false }} />)
+        expect(screen.getByText(/Crea y configura las automatizaciones y el envío del link de check-in; después activa la propiedad/)).toBeInTheDocument()
+        expect(screen.getByRole("link", { name: "Configurar" })).toHaveAttribute("href", "/dashboard/properties/p-1?tab=automations")
+    })
+
+    it("sin el dato (o `true`) no hay aviso", () => {
+        render(<PropertyCard property={property("INACTIVE")} />)
+        expect(screen.queryByRole("link", { name: "Configurar" })).toBeNull()
+    })
+
+    it("la tarjeta ya no abre el diálogo: lo hace la lista (la tarjeta se remonta al cambiar de estado)", async () => {
+        mocks.user.current = { isAccountOwner: true }
+        const onStatusChange = vi.fn()
+        render(<PropertyCard property={property("INACTIVE")} onStatusChange={onStatusChange} />)
+        await userEvent.setup().click(screen.getByRole("switch"))
+        await vi.waitFor(() => expect(onStatusChange).toHaveBeenCalledWith("p-1", "ACTIVE"))
+        expect(screen.queryByRole("dialog")).toBeNull()
+        expect(mocks.getPending).not.toHaveBeenCalled()
     })
 })

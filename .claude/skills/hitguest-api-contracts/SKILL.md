@@ -96,12 +96,17 @@ bienvenida con enlace a `/login`, que es donde el código sí se emite.
 *a propósito*, para no llenar una propiedad de automatizaciones que nunca va a
 usar.
 
-✅ **El PM no puede crear filas.** `POST /property-automations` con un
-`propertyUuid` válido responde `403 {"message":"Invalid or unauthorized token
-provided."}` — le falta la habilidad `admin:create`. Control: `PATCH
-/property-automations/{uuid}/configure` con el MISMO token llega a `422`
-(validación), o sea que el token sí escribe. `POST /properties/{uuid}/automations`
-da **405**.
+✅ **El PM SÍ puede crear filas (reverificado 2026-11-30).** Con token de PM,
+`POST /property-automations` con body `{}` responde **422** (validación), no
+403: el permiso pasa. Con `{propertyUuid: <uuid inexistente>, name}` el error de
+`name` desaparece y `property_uuid` dice «no es válido» ⇒ **acepta camelCase**
+(las claves de `errors` llegan en snake_case). Campos obligatorios observados:
+`property_uuid`, `name`, `guest_type`, `parameters` (presente),
+`status_provider_id`; `provider_id` y `execution_order` no salen como
+obligatorios. Ninguna de las dos sondas crea nada.
+❌ Historia: el 2026-08-13 respondía `403 {"message":"Invalid or unauthorized
+token provided."}` (faltaba `admin:create`). `POST /properties/{uuid}/automations`
+daba **405**.
 
 ❌ Documentación falsa detectada: que el `default_setup` crea todas las filas
 por país. Solo cubre identidad hoy.
@@ -964,11 +969,9 @@ lo hace así en `ReservationDialog.tsx:466/393`.
 
 **⚠️ Contradicciones con lo verificado en este skill — resolver por curl ANTES de construir:**
 
-1. **`POST /property-automations` respondía 403 `admin:create` al PM** (§1,
-   verificado). El doc asume que el PM crea la fila con ese endpoint. Si el
-   commit no otorgó ese permiso, el paso 1 no funciona y no hay flujo. Es el
-   mismo bloqueo abierto de §5.
-2. El doc muestra el body del POST en **snake_case** (`property_uuid`,
+1. ✅ **Resuelta 2026-11-30**: el PM ya crea filas (§1, sonda 422). Antes
+   respondía 403 `admin:create`.
+2. ✅ **Resuelta 2026-11-30**: acepta camelCase (§1). El doc muestra el body del POST en **snake_case** (`property_uuid`,
    `provider_id`, `status_provider_id`); el repo manda **camelCase**
    (`PropertyAutomationCreatePayload`). Confirmar cuál acepta.
 3. El body del doc **omite `executionOrder`**. Regla vigente de este skill: en
@@ -1076,6 +1079,62 @@ nuevos (ninguno cobra): `not_imported_from_pms`, `pms_integration_unavailable`,
 - Pendiente a propósito: contador «N de M reservas sin teléfono» (pregunta 1 de
   §12, pantalla nueva) y ocultar el control a `property_staff` (el rol por
   usuario todavía no llega en `GET /user`; el 403 se muestra con su mensaje).
+
+### ✅ Propiedad importada inactiva + envío masivo de links pendientes — contrato 2026-11-28 (front 2026-11-30)
+
+*(Plan de backend `20261128_onboarding-propiedad-importada-inactiva.md`. Motivo:
+una importación de KunasPMS envió 17 links 3 s después de aparecer la propiedad.)*
+
+- Una propiedad **nueva** importada (Kunas/Calry) nace con `statusRecord` 7 y
+  alojamientos inactivos, y SOLO con los dos slots de identidad vacíos
+  (`statusProviderId: 10`, sin proveedor). Ya NO se crean firma, TTLock, PDF,
+  TRA ni SIRE: el PM los crea (`POST /property-automations`, permitido desde
+  2026-11-30, §1). Las reservas se siguen importando pero no se operan.
+- ✅ `linkDeliveryConfigured` (bool) en `PropertyResource` index y show
+  (verificado 2026-11-30: llega `true` en las 15 propiedades existentes).
+  `false` = importada sin «Check-in Link Delivery» activa → **no sale ningún
+  link, ni email**. El front solo actúa con un `false` explícito
+  (`readLinkDeliveryConfigured`; ausente = `null` = comportamiento histórico).
+- ✅ `GET /properties/{uuid}/pending-checkin-links` → `200 {data: {pending,
+  reachable, unreachable, linkDeliveryConfigured}}` (verificado: una propiedad
+  con 3/3/0). Con la propiedad inactiva → ✅ **422 `code: PROPERTY_INACTIVE`**,
+  `message` «La propiedad está inactiva. Actívala antes de enviar los links de
+  check-in pendientes.» (es, verificado).
+- ⚠️ `POST /properties/{uuid}/send-pending-checkin-links` → 202 `{message,
+  data: {dispatched, unreachable}}`, idempotente; NO probado (enviaría links
+  reales y puede cobrar). 422 `PROPERTY_INACTIVE` / `LINK_DELIVERY_NOT_CONFIGURED`;
+  403 al staff (solo el dueño).
+- ⚠️ `POST /reservations/{uuid}/send-checkin-link` también puede responder 422
+  `LINK_DELIVERY_NOT_CONFIGURED` (no reproducido: no hay propiedad en `false`).
+
+**Cómo quedó en el front:**
+- `lib/pending-checkin-links.ts`: lectores (`readLinkDeliveryConfigured`,
+  `readPendingCheckinLinks` → `null` sin las tres cifras enteras,
+  `readPendingLinksDispatch`), `canSendPendingLinks` (reachable > 0 Y
+  `linkDeliveryConfigured === true` del propio resumen) e
+  `isLinkDeliveryNotConfigured` (por `code`).
+- `resolveEffectiveChannels({..., linkDeliveryConfigured})`: con `false` y sin
+  fila activa devuelve `[]`. `useCheckinLinkChannels` lee la propiedad
+  (`getByUuid`; si falla, `null`) y expone `deliveryNotConfigured`; el diálogo de
+  reenvío lo avisa con atajo y deshabilita «Enviar».
+- `PendingCheckinLinks.tsx`: tarjeta en Automatizaciones (con confirmación) y
+  diálogo tras activar. ⚠️ Trampa: el de la lista vive en `PropertiesList`, NO
+  en `PropertyCard`, porque la tarjeta lleva el estado en su `key` y se remonta
+  al activarse (el diálogo se perdía; detectado por revisión, fijado en
+  `PropertiesList.test.tsx`). Tras un 202 el botón se oculta mientras las cifras
+  sigan iguales (la cola aún no se refleja; evita un segundo envío cobrado).
+  `linkDeliveryConfigured` ausente en el resumen ≠ `false`: no se ofrece el
+  envío, pero tampoco se afirma que falte configurarlo. Desde Detalles,
+  «Configurar envío» recarga la ficha entera (los datos del formulario quedan
+  viejos tras guardar en el sitio). Solo para
+  `user.isAccountOwner` (se interpretó «dueño de la propiedad» = dueño de la
+  cuenta); un 403 igual se explica. Tarifas por canal, nunca un total.
+- `CheckinLinkDeliveryCard deliveryRequired`: «Sin configurar», aviso y botón
+  «Activar envío» que guarda «solo email» sin tocar casillas.
+- Avisos con atajo en la tarjeta de la propiedad y en la ficha. ⚠️ Trampa: la
+  ficha recibe `apiResponseToFormData(...)`, que DESCARTA campos que no son del
+  formulario; `[id]/page.tsx` agrega `linkDeliveryConfigured` a mano (fijado por
+  `page.test.tsx`).
 
 ### ⚠️ Identificadores externos de PMS (`external_identifiers`) — contrato reescrito por backend el 2026-08-23
 

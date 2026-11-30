@@ -30,6 +30,7 @@ import { DeactivationConfirmDialog } from "./DeactivationConfirmDialog"
 import { Heading } from "@/components/ui/heading"
 import { Spinner } from "@/components/ui/loading-state"
 import { propertyEditHref } from "../lib/property-tabs"
+import { FeedbackBanner } from "@/components/ui/feedback-banner"
 
 interface PropertyCardProps {
     property: Property
@@ -74,6 +75,9 @@ export function PropertyCard({ property, onStatusChange, activeListings = null, 
     // mueve hasta que el PM confirma.
     const [confirmingDeactivation, setConfirmingDeactivation] = useState(false)
     const [imgError, setImgError] = useState(false)
+    const automationsHref = propertyEditHref(propertyId, "automations")
+    // Solo un `false` explícito: importada nueva sin envío del link activo.
+    const deliveryMissing = property.linkDeliveryConfigured === false
 
     // Cover photo: prefer the top-level thumbnail, then the gallery's first image
     // (camelCase or snake_case). Uploaded photos live on the backend/S3 host, so we
@@ -173,7 +177,7 @@ export function PropertyCard({ property, onStatusChange, activeListings = null, 
                                 </Link>
                             </DropdownMenuItem>
                             <DropdownMenuItem asChild>
-                                <Link href={propertyEditHref(propertyId, "automations")} className="flex items-center">
+                                <Link href={automationsHref} className="flex items-center">
                                     Automatizaciones
                                 </Link>
                             </DropdownMenuItem>
@@ -212,6 +216,22 @@ export function PropertyCard({ property, onStatusChange, activeListings = null, 
                         </div>
                     )}
                 </div>
+
+                {deliveryMissing && (
+                    <FeedbackBanner
+                        tone="warning"
+                        density="compact"
+                        action={
+                            <Button variant="outline" size="sm" asChild>
+                                <Link href={automationsHref}>Configurar</Link>
+                            </Button>
+                        }
+                    >
+                        {isActive
+                            ? "No sale ningún link de check-in: configura y activa el envío del link."
+                            : "Crea y configura las automatizaciones y el envío del link de check-in; después activa la propiedad."}
+                    </FeedbackBanner>
+                )}
 
                 {/* Status switch */}
                 <Surface tone="sunk" className="flex items-center justify-between px-1 py-2">

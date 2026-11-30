@@ -33,8 +33,16 @@ import { FeedbackBanner } from "@/components/ui/feedback-banner"
 import { Heading } from "@/components/ui/heading"
 
 interface Props {
+    /** Ancla para el atajo «Configurar envío». */
+    id?: string
+    /**
+     * Contrato 2026-11-28: la propiedad se importó y NO envía ningún link (ni
+     * email) hasta que esta automatización quede activa. Cambia los textos y
+     * permite guardar «solo email» para activarla.
+     */
+    deliveryRequired?: boolean
     propertyUuid: string
-    /** `null` = la propiedad todavía no tiene la fila: el link sale por email (comportamiento histórico). */
+    /** `null` = la propiedad todavía no tiene la fila: el link sale por email (comportamiento histórico), salvo con `deliveryRequired`. */
     automation: PropertyAutomation | null
     /**
      * `whatsapp`: el provider de la FILA — sin él no se puede crear la primera
@@ -61,6 +69,8 @@ const NO_CHANNELS: ReadonlySet<OptionalDeliveryChannel> = new Set()
  * mensaje en la OTA.
  */
 export function CheckinLinkDeliveryCard({
+    id,
+    deliveryRequired = false,
     propertyUuid,
     automation,
     providers,
@@ -78,7 +88,10 @@ export function CheckinLinkDeliveryCard({
     const [channelErrors, setChannelErrors] = useState<string[]>([])
 
     const selected: ReadonlySet<OptionalDeliveryChannel> = draft ?? persisted
-    const dirty = draft != null && !sameChannelSet(draft, persisted)
+    // Sin envío activo en una importada, guardar tal cual (solo email) también
+    // es un cambio: es lo que la activa.
+    const mustActivate = deliveryRequired && !automation?.isActive
+    const dirty = mustActivate || (draft != null && !sameChannelSet(draft, persisted))
     // Sin fila y sin el provider de WhatsApp no hay con qué crearla.
     const canConfigure = automation != null || providers.whatsapp != null
     // §13.3: la casilla de OTA se ofrece con la pista de PMS. Si ya estaba
@@ -98,7 +111,8 @@ export function CheckinLinkDeliveryCard({
     // Solo lo usa un onClick: sin memoizar (el compilador de React no puede
     // preservar un useCallback con estas dependencias y tampoco aporta nada).
     const handleSave = async () => {
-        if (!propertyUuid || !dirty || !draft) return
+        if (!propertyUuid || !dirty) return
+        const chosen = draft ?? persisted
         setSaving(true)
         setChannelErrors([])
         let createdTarget: PropertyAutomation | null = null
@@ -115,7 +129,7 @@ export function CheckinLinkDeliveryCard({
             }
             // Paso 2 (§3.4): configurar y activar en la misma llamada. Dejar solo
             // email es válido y equivale a apagar los demás canales.
-            const channels = buildChannels(draft)
+            const channels = buildChannels(chosen)
             const result = await automationService.configure(target.uuid, {
                 statusProviderId: AUTOMATION_STATUS.ACTIVE,
                 parameters: { channels },
@@ -142,7 +156,9 @@ export function CheckinLinkDeliveryCard({
                 // respondía 403 al PM. Si sigue así, el flujo no existe y hay que
                 // decirlo, no disfrazarlo de error genérico.
                 toast.error(
-                    "Tu cuenta no puede crear esta automatización todavía. Pídele al equipo de HIT que la habilite; mientras tanto el link sigue saliendo por email.",
+                    deliveryRequired
+                        ? "Tu cuenta no puede crear esta automatización todavía. Pídele al equipo de HIT que la habilite: sin ella esta propiedad no envía ningún link."
+                        : "Tu cuenta no puede crear esta automatización todavía. Pídele al equipo de HIT que la habilite; mientras tanto el link sigue saliendo por email.",
                     { duration: 8000 },
                 )
                 return
@@ -154,7 +170,7 @@ export function CheckinLinkDeliveryCard({
     }
 
     return (
-        <Card interactive className="group overflow-hidden">
+        <Card id={id} interactive className="group scroll-mt-4 overflow-hidden">
             <CardContent className="p-0">
                 <div className="flex flex-col items-stretch md:flex-row">
                     {/* Columna de ícono como las demás automatizaciones: el verde es solo para estado. */}
@@ -171,11 +187,19 @@ export function CheckinLinkDeliveryCard({
                                 {automation?.isActive && (
                                     <StatusPill tone="success">Activo</StatusPill>
                                 )}
+                                {mustActivate && <StatusPill tone="warning">Sin configurar</StatusPill>}
                             </div>
                             <p className="text-sm leading-relaxed text-ink-3">
-                                Cómo le llega al huésped el link para hacer su check-in. El email va siempre y no
-                                tiene costo; los demás canales son opcionales.
+                                Cómo le llega al huésped el link para hacer su check-in. {deliveryRequired
+                                    ? "El email va incluido y no tiene costo; los demás canales son opcionales."
+                                    : "El email va siempre y no tiene costo; los demás canales son opcionales."}
                             </p>
+                            {mustActivate && (
+                                <FeedbackBanner tone="warning" density="compact" className="mt-2">
+                                    Esta propiedad no envía ningún link de check-in, ni por email, hasta que actives el
+                                    envío. Elige los canales y pulsa «Activar envío».
+                                </FeedbackBanner>
+                            )}
                         </div>
 
                         <fieldset className="space-y-3" disabled={saving || !canConfigure}>
@@ -226,15 +250,22 @@ export function CheckinLinkDeliveryCard({
                         </p>
 
                         {!canConfigure && (
-                            <FeedbackBanner tone="info" density="compact">
-                                Los canales adicionales todavía no están habilitados en tu cuenta. Mientras tanto el link
-                                sale solo por email.
-                            </FeedbackBanner>
+                            deliveryRequired ? (
+                                <FeedbackBanner tone="warning" density="compact">
+                                    El envío del link todavía no está habilitado en tu cuenta, y sin él esta propiedad no
+                                    envía ningún link. Pídele al equipo de HIT que lo habilite.
+                                </FeedbackBanner>
+                            ) : (
+                                <FeedbackBanner tone="info" density="compact">
+                                    Los canales adicionales todavía no están habilitados en tu cuenta. Mientras tanto el link
+                                    sale solo por email.
+                                </FeedbackBanner>
+                            )
                         )}
 
                         <div className="flex items-center justify-end border-t border-rule pt-3">
                             <Button type="button" size="sm" onClick={() => void handleSave()} disabled={!dirty || !canConfigure} loading={saving}>
-                                Guardar
+                                {mustActivate ? "Activar envío" : "Guardar"}
                             </Button>
                         </div>
 

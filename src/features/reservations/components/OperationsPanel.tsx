@@ -57,6 +57,8 @@ import { hasUsablePhone, isOtaApplicable } from "../lib/checkin-link-delivery-st
 import { describeResendCharges } from "@/features/properties/lib/checkin-link-delivery"
 import Link from "next/link"
 import { inactiveResourceAction, readInactiveResourceError } from "@/lib/inactive-resource"
+import { isLinkDeliveryNotConfigured } from "@/features/properties/lib/pending-checkin-links"
+import { propertyEditHref } from "@/features/properties/lib/property-tabs"
 import { checkinLinkBlockedReason } from "../lib/reservation-availability"
 import { FeedbackBanner } from "@/components/ui/feedback-banner"
 import { RefreshIndicator } from "@/components/ui/loading-state"
@@ -127,7 +129,17 @@ export function OperationsPanel({ reservationId }: { reservationId: string }) {
             // ningún link. Mensaje del backend tal cual, y el camino para
             // gestionarlo (no se activa desde acá: tiene efectos en cascada).
             const inactive = readInactiveResourceError(e)
-            if (inactive) {
+            if (isLinkDeliveryNotConfigured(e)) {
+                // Contrato 2026-11-28: propiedad importada sin envío del link activo.
+                // Mensaje del backend tal cual y el atajo a configurarlo.
+                const propertyUuid = data?.propertyUuid
+                toast.error("No se pudo enviar el link de check-in", {
+                    description: e instanceof Error && e.message ? e.message : "Crea y activa el envío del link de check-in primero.",
+                    ...(propertyUuid
+                        ? { action: { label: "Configurar envío", onClick: () => window.location.assign(propertyEditHref(propertyUuid, "automations")) } }
+                        : {}),
+                })
+            } else if (inactive) {
                 const manage = inactiveResourceAction(inactive, data?.propertyUuid)
                 toast.error("No se pudo enviar el link de check-in", {
                     description: inactive.message,
@@ -541,6 +553,20 @@ export function OperationsPanel({ reservationId }: { reservationId: string }) {
                                             </DialogDescription>
                                         </DialogHeader>
                                         <div className="space-y-4 py-2">
+                                            {linkChannels.resolved && linkChannels.deliveryNotConfigured && (
+                                                <FeedbackBanner
+                                                    tone="warning"
+                                                    density="compact"
+                                                    action={data.propertyUuid ? (
+                                                        <Button variant="outline" size="sm" asChild>
+                                                            <Link href={propertyEditHref(data.propertyUuid, "automations")}>Configurar envío</Link>
+                                                        </Button>
+                                                    ) : undefined}
+                                                >
+                                                    Esta propiedad no tiene activo el envío del link de check-in: no sale por
+                                                    ningún canal, ni por email.
+                                                </FeedbackBanner>
+                                            )}
                                             <div className="space-y-1.5">
                                                 <Label htmlFor="checkin-link-email">Correo del huésped (opcional)</Label>
                                                 <Input
@@ -581,7 +607,11 @@ export function OperationsPanel({ reservationId }: { reservationId: string }) {
                                             <Button variant="outline" onClick={() => setSendDialogOpen(false)} disabled={isSendingLink}>
                                                 Cancelar
                                             </Button>
-                                            <Button onClick={handleSendCheckinLink} disabled={!isValidEmail} loading={isSendingLink}>
+                                            <Button
+                                                onClick={handleSendCheckinLink}
+                                                disabled={!isValidEmail || (linkChannels.resolved && linkChannels.deliveryNotConfigured)}
+                                                loading={isSendingLink}
+                                            >
                                                 {isSendingLink ? "Enviando..." : "Enviar"}
                                             </Button>
                                         </DialogFooter>

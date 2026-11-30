@@ -16,8 +16,20 @@ vi.mock("./PropertyCard", () => ({
             <span>{property.status}</span>
             <span data-testid={`count-${property.uuid}`}>{activeListings ?? "—"}</span>
             <button type="button" onClick={() => onStatusChange?.(property.uuid!, "INACTIVE")}>Desactivar {property.name}</button>
+            <button type="button" onClick={() => onStatusChange?.(property.uuid!, "ACTIVE")}>Activar {property.name}</button>
         </div>
     ),
+}))
+
+// El diálogo tiene sus propias pruebas; aquí importa a qué propiedad se abre.
+vi.mock("./PendingCheckinLinks", () => ({
+    PendingCheckinLinksDialog: ({ property, onClose }: { property: { uuid: string; name: string } | null; onClose: () => void }) =>
+        property ? (
+            <div role="dialog" aria-label="pendientes">
+                Pendientes de {property.name}
+                <button type="button" onClick={onClose}>Cerrar diálogo</button>
+            </div>
+        ) : null,
 }))
 
 import { resetPropertiesCaches } from "../lib/properties-cache"
@@ -164,5 +176,38 @@ describe("PropertiesList — sobre las cachés", () => {
             Promise.resolve(path === LIGHT ? { data: [rawProperty("p1")] } : aggregate(2)))
         fireEvent.click(screen.getByRole("button", { name: "Reintentar" }))
         expect(await screen.findByText("Unidad 1")).toBeInTheDocument()
+    })
+})
+
+describe("PropertiesList — tras activar, la oferta de envío sobrevive al remontaje de la tarjeta", () => {
+    beforeEach(() => {
+        vi.clearAllMocks()
+        resetPropertiesCaches()
+        vi.spyOn(console, "error").mockImplementation(() => {})
+    })
+
+    it("activar abre el diálogo de esa propiedad aunque la tarjeta se vuelva a montar", async () => {
+        const inactive = { ...rawProperty("p1"), statusRecordId: 7 }
+        mocks.bffFetch.mockImplementation((path: string) =>
+            path === LIGHT
+                ? Promise.resolve({ data: [inactive] })
+                : Promise.resolve({ properties: [inactive], listings: [], automationsByProperty: { p1: [] } }))
+        render(<PropertiesList />)
+        fireEvent.click(await screen.findByRole("button", { name: "Activar Propiedad p1" }))
+        // La tarjeta cambió de `key` (lleva el estado): se remontó con ACTIVE.
+        await waitFor(() => expect(screen.getByTestId("card")).toHaveTextContent("ACTIVE"))
+        expect(screen.getByRole("dialog", { name: "pendientes" })).toHaveTextContent("Pendientes de Propiedad p1")
+
+        fireEvent.click(screen.getByRole("button", { name: "Cerrar diálogo" }))
+        expect(screen.queryByRole("dialog", { name: "pendientes" })).toBeNull()
+    })
+
+    it("desactivar no ofrece nada", async () => {
+        mocks.bffFetch.mockImplementation((path: string) =>
+            path === LIGHT ? Promise.resolve({ data: [rawProperty("p1")] }) : Promise.resolve(aggregate(0)))
+        render(<PropertiesList />)
+        fireEvent.click(await screen.findByRole("button", { name: "Desactivar Propiedad p1" }))
+        await waitFor(() => expect(screen.getByTestId("card")).toHaveTextContent("INACTIVE"))
+        expect(screen.queryByRole("dialog", { name: "pendientes" })).toBeNull()
     })
 })

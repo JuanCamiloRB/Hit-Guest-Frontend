@@ -307,3 +307,36 @@ describe("PropertyForm — cascarón: pestañas, errores por pestaña, barra de 
         expect(screen.queryByRole("alert")).toBeNull()
     })
 })
+
+describe("PropertyForm — importada sin envío del link (contrato 2026-11-28)", () => {
+    beforeEach(() => {
+        vi.clearAllMocks()
+        mocks.searchParams = new URLSearchParams()
+        mocks.getPropertyTypes.mockResolvedValue([{ id: 102, name: "Hotel" }])
+        mocks.getStatusRecords.mockResolvedValue([{ id: 6, name: "Activo" }, { id: 7, name: "Inactivo" }])
+        mocks.getAmenities.mockResolvedValue([])
+        vi.spyOn(console, "error").mockImplementation(() => {})
+    })
+
+    it("inactiva y sin envío: el aviso pide configurar y luego activar, y el atajo abre Automatización", async () => {
+        render(<PropertyForm initialData={{ ...existing, statusRecordId: 7, statusRecord: { id: 7 }, linkDeliveryConfigured: false }} />)
+        expect(screen.getByText(/se importó inactiva y sin automatizaciones/)).toBeInTheDocument()
+        await userEvent.setup().click(screen.getByRole("button", { name: "Configurar envío" }))
+        expect(screen.getByTestId("tab-automations")).toBeInTheDocument()
+        // En la pestaña de destino el atajo sobra.
+        expect(screen.queryByRole("button", { name: "Configurar envío" })).toBeNull()
+    })
+
+    it("activa y sin envío: dice que no sale ningún link", () => {
+        render(<PropertyForm initialData={{ ...existing, linkDeliveryConfigured: false }} />)
+        expect(screen.getByText(/no envía ningún link de check-in, ni por email/)).toBeInTheDocument()
+    })
+
+    it("con `true` o sin el dato no hay aviso", () => {
+        const { unmount } = render(<PropertyForm initialData={{ ...existing, linkDeliveryConfigured: true }} />)
+        expect(screen.queryByText(/ningún link de check-in/)).toBeNull()
+        unmount()
+        render(<PropertyForm initialData={existing} />)
+        expect(screen.queryByText(/ningún link de check-in/)).toBeNull()
+    })
+})

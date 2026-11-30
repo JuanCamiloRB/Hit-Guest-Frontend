@@ -8,6 +8,7 @@ import { readPropertyTypeId } from "./property-type"
 import { apiResponseToFormData } from "../types"
 import { readExternalPmsConnections, type ExternalPmsConnection } from "./external-pms-ids"
 import { readDeclaredCapacity } from "./declared-capacity"
+import { readLinkDeliveryConfigured } from "./pending-checkin-links"
 
 /** A listing plus the raw API fields the listings table reads (lock id, locale…). */
 export interface PortfolioListing extends Unit {
@@ -90,6 +91,7 @@ export function toProperty(raw: any, index: number): Property {
         timezone: formData.timezone,
         status_record_id: formData.statusRecordId,
         status: isActive ? "ACTIVE" : "INACTIVE",
+        linkDeliveryConfigured: readLinkDeliveryConfigured(raw),
         // "" = sin tipo informado (la tarjeta lo dice); nunca un id inventado.
         type: String(readPropertyTypeId(raw) ?? ""),
         thumbnailUrl: formData.thumbnailUrl,

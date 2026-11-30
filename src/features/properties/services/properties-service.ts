@@ -126,6 +126,31 @@ class PropertiesService {
         }
     }
 
+    // ── LINKS DE CHECK-IN PENDIENTES (contrato 2026-11-28) ──
+
+    /**
+     * GET /properties/{uuid}/pending-checkin-links → `{data: {pending, reachable,
+     * unreachable, linkDeliveryConfigured}}`. 422 `PROPERTY_INACTIVE` con la
+     * propiedad apagada; 403 al staff. Se devuelve crudo: lo lee
+     * `readPendingCheckinLinks`.
+     */
+    async getPendingCheckinLinks(uuid: string, signal?: AbortSignal): Promise<unknown> {
+        const url = `${API_BASE}/properties/${encodeURIComponent(uuid)}/pending-checkin-links`
+        return apiClient.get<unknown>(url, { signal, unwrapData: false })
+    }
+
+    /**
+     * POST /properties/{uuid}/send-pending-checkin-links → 202 `{message, data:
+     * {dispatched, unreachable}}`. Idempotente: solo alcanza reservas que siguen
+     * sin link. Cuerpo entero (`unwrapData: false`) para conservar `message`.
+     * 422 `PROPERTY_INACTIVE` / `LINK_DELIVERY_NOT_CONFIGURED`; 403 al staff.
+     * Como el reenvío de una reserva, un 401 de este POST no cierra la sesión.
+     */
+    async sendPendingCheckinLinks(uuid: string): Promise<unknown> {
+        const url = `${API_BASE}/properties/${encodeURIComponent(uuid)}/send-pending-checkin-links`
+        return apiClient.post<unknown>(url, {}, { unwrapData: false, suppressUnauthorizedRedirect: true })
+    }
+
     // ── DELETE ──
     async delete(uuid: string): Promise<void> {
         const url = `${API_BASE}/properties/${uuid}`

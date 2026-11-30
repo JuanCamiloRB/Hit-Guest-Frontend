@@ -32,6 +32,10 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { PageHeader } from "@/components/ui/page"
 import { Surface } from "@/components/ui/card"
 import { listingColumns, ListingMobileRow, toListingTableRow, type ListingTableRow } from "./listing-columns"
+import { PendingCheckinLinksDialog } from "./PendingCheckinLinks"
+
+/** La lista no carga el catálogo de proveedores: la tarifa se dice «puede generar costo». */
+const UNKNOWN_DELIVERY_COSTS = { whatsapp: null, ota_inbox: null }
 
 export const LISTINGS_PAGE_SIZE = 10
 const LISTINGS_LABEL = { singular: "alojamiento", plural: "alojamientos" }
@@ -81,12 +85,20 @@ export function PropertiesList() {
     // backend (contrato 2026-10-27: apaga los activos y, al reactivarla, vuelven
     // esos mismos). La tarjeta cambia en el acto y el portafolio se relee
     // detrás, conservando lo que se ve.
+    // Recién activada: se ofrece enviar los links pendientes (contrato 2026-11-28 §3).
+    // Vive aquí y no en la tarjeta: la tarjeta se vuelve a montar al cambiar de
+    // estado (su `key` lleva el estado) y perdería el diálogo antes de abrirlo.
+    const [offerPendingFor, setOfferPendingFor] = useState<{ uuid: string; name: string } | null>(null)
     const handlePropertyStatusChange = useCallback((uuid: string, status: "ACTIVE" | "INACTIVE") => {
+        if (status === "ACTIVE") {
+            const activated = properties.find((property) => property.uuid === uuid)
+            setOfferPendingFor({ uuid, name: activated?.name ?? "" })
+        }
         const apply = (list: Property[]) => list.map((property) => property.uuid === uuid ? { ...property, status } : property)
         propertiesCache.patch(apply)
         portfolioCache.patch((current) => ({ ...current, properties: apply(current.properties) }))
         refreshPortfolio()
-    }, [refreshPortfolio])
+    }, [properties, refreshPortfolio])
 
     const clearFilters = useCallback(() => {
         setSearchQuery("")
@@ -330,6 +342,13 @@ export function PropertiesList() {
                     )}
                 </TabsContent>
             </Tabs>
+
+            <PendingCheckinLinksDialog
+                property={offerPendingFor}
+                costs={UNKNOWN_DELIVERY_COSTS}
+                onClose={() => setOfferPendingFor(null)}
+                configureDelivery={offerPendingFor ? { href: propertyEditHref(offerPendingFor.uuid, "automations") } : undefined}
+            />
         </div>
     )
 }

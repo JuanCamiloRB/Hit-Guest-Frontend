@@ -38,6 +38,11 @@ export interface Property {
     description?: string
     type: string
     status: "ACTIVE" | "INACTIVE"
+    /**
+     * `false` = importada nueva sin «Check-in Link Delivery» activa: no sale
+     * ningún link (contrato 2026-11-28). `null`/ausente = no se sabe o no aplica.
+     */
+    linkDeliveryConfigured?: boolean | null
     thumbnailUrl?: string
     address: {
         line1: string

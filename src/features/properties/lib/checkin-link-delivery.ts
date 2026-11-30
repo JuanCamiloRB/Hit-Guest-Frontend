@@ -145,9 +145,15 @@ export function readDeliveryChannels(parameters: Record<string, unknown> | null 
 export function resolveEffectiveChannels(input: {
     automation: PropertyAutomation | null
     override?: ListingAutomationOverride | null
+    /**
+     * `linkDeliveryConfigured` de la propiedad (contrato 2026-11-28). Con
+     * `false` y sin fila activa NO sale nada: `[]`, ni siquiera email. `null` o
+     * ausente = comportamiento histórico (email por defecto).
+     */
+    linkDeliveryConfigured?: boolean | null
 }): DeliveryChannel[] {
-    const { automation, override } = input
-    if (!automation || !automation.isActive) return [...EMAIL_ONLY]
+    const { automation, override, linkDeliveryConfigured } = input
+    if (!automation || !automation.isActive) return linkDeliveryConfigured === false ? [] : [...EMAIL_ONLY]
 
     if (override) {
         if (!override.isActive) return [...EMAIL_ONLY]

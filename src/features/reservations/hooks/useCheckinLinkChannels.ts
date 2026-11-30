@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react"
 import { automationService } from "@/features/properties/services/automation-service"
+import { propertiesService } from "@/features/properties/services/properties-service"
+import { readLinkDeliveryConfigured } from "@/features/properties/lib/pending-checkin-links"
 import {
     DELIVERY_PROVIDERS,
     isCheckinLinkDeliveryAutomation,
@@ -12,8 +14,16 @@ import {
 } from "@/features/properties/lib/checkin-link-delivery"
 
 export interface CheckinLinkChannelsState {
-    /** Canales por los que sale el link de ESTA reserva. `["email"]` mientras no se sepa. */
+    /**
+     * Canales por los que sale el link de ESTA reserva. `["email"]` mientras no
+     * se sepa; `[]` = no sale por ninguno (importada sin envío configurado).
+     */
     channels: DeliveryChannel[]
+    /**
+     * Contrato 2026-11-28: la propiedad tiene `linkDeliveryConfigured: false` y
+     * no hay envío activo. Solo `true` con configuración resuelta.
+     */
+    deliveryNotConfigured: boolean
     /**
      * `true` solo cuando la respuesta viene de la configuración real. Sin
      * certeza no se muestra ningún aviso de canal: un fallo de red no puede
@@ -25,7 +35,7 @@ export interface CheckinLinkChannelsState {
 }
 
 const UNKNOWN_COSTS: ChannelUnitCosts = { whatsapp: null, ota_inbox: null }
-const UNKNOWN: CheckinLinkChannelsState = { channels: ["email"], resolved: false, unitCosts: UNKNOWN_COSTS }
+const UNKNOWN: CheckinLinkChannelsState = { channels: ["email"], deliveryNotConfigured: false, resolved: false, unitCosts: UNKNOWN_COSTS }
 
 /**
  * El backend no expone los canales efectivos de una reserva (gap #4 del
@@ -51,14 +61,19 @@ export function useCheckinLinkChannels(
 
         const resolve = async () => {
             // `includeProvider` para leer la tarifa; el provider llega sanitizado.
-            const automations = await automationService.list(propertyUuid, { includeProvider: true })
+            // La propiedad, por `linkDeliveryConfigured`: si su lectura falla, se
+            // sigue con el comportamiento histórico (no se afirma «no sale nada»).
+            const [automations, linkDeliveryConfigured] = await Promise.all([
+                automationService.list(propertyUuid, { includeProvider: true }),
+                propertiesService.getByUuid(propertyUuid).then(readLinkDeliveryConfigured, () => null),
+            ])
             const automation = automations.find(isCheckinLinkDeliveryAutomation) ?? null
             let override = null
             if (automation && listingUuid) {
                 const overrides = await automationService.listListingOverrides(listingUuid)
                 override = overrides.find((o) => o.propertyAutomationUuid === automation.uuid) ?? null
             }
-            const channels = resolveEffectiveChannels({ automation, override })
+            const channels = resolveEffectiveChannels({ automation, override, linkDeliveryConfigured })
             const otaProvider = channels.includes("ota_inbox")
                 ? await automationService
                     .findProviderBySlug(DELIVERY_PROVIDERS.ota_inbox.slug, DELIVERY_PROVIDERS.ota_inbox.nameHint)
@@ -67,6 +82,7 @@ export function useCheckinLinkChannels(
             if (active) {
                 setState({
                     channels,
+                    deliveryNotConfigured: linkDeliveryConfigured === false && !automation?.isActive,
                     resolved: true,
                     unitCosts: {
                         whatsapp: providerBilling(automation?.provider),

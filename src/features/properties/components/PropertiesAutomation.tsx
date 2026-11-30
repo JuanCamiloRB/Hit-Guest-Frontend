@@ -16,7 +16,9 @@ import {
     missingIdentityProviders,
     withIdentityProviders,
 } from "../lib/automation-catalog"
-import { DELIVERY_PROVIDERS, partitionCheckinLinkDelivery } from "../lib/checkin-link-delivery"
+import { DELIVERY_PROVIDERS, partitionCheckinLinkDelivery, providerBilling } from "../lib/checkin-link-delivery"
+import { effectiveLinkDeliveryConfigured } from "../lib/pending-checkin-links"
+import { PendingCheckinLinksCard } from "./PendingCheckinLinks"
 import { findCredentialSibling } from "../lib/credentials-scope"
 import { catalogService } from "@/features/auth/services/catalog-service"
 import type { PropertyAutomation, Provider } from "../types/automation"
@@ -43,7 +45,18 @@ interface PropertyListingRow {
 interface Props {
     /** Jumps the parent Tabs to "documents" — where contract text + signature routing now lives. */
     onNavigateToDocuments?: () => void
+    /**
+     * `linkDeliveryConfigured` de la propiedad (contrato 2026-11-28): `false` =
+     * importada nueva sin envío del link activo, no sale ningún link. `null` = no
+     * se sabe (backend sin la clave): comportamiento histórico, email por defecto.
+     */
+    linkDeliveryConfigured?: boolean | null
+    /** Avisa cuando el envío del link queda activo aquí, para que la ficha retire su aviso. */
+    onLinkDeliveryActiveChange?: (active: boolean) => void
 }
+
+/** Ancla de la tarjeta del envío del link: el atajo «Configurar envío» lleva aquí. */
+export const CHECKIN_LINK_DELIVERY_ANCHOR = "checkin-link-delivery"
 
 
 /**
@@ -62,7 +75,7 @@ export function mergeConfiguredAutomation(previous: PropertyAutomation, updated:
     }
 }
 
-export function PropertiesAutomation({ onNavigateToDocuments }: Props) {
+export function PropertiesAutomation({ onNavigateToDocuments, linkDeliveryConfigured = null, onLinkDeliveryActiveChange }: Props) {
     const { watch } = useFormContext()
     const propertyUuid: string = watch("uuid") ?? ""
     const countryId: number | undefined = watch("countryId")
@@ -262,6 +275,18 @@ export function PropertiesAutomation({ onNavigateToDocuments }: Props) {
         () => buildAutomationSlots(delivery.rest.automations, delivery.rest.providers),
         [delivery],
     )
+    const deliveryActive = delivery.automation?.isActive === true
+    const deliveryConfigured = effectiveLinkDeliveryConfigured(linkDeliveryConfigured, deliveryActive)
+    useEffect(() => {
+        if (!loading && !loadError) onLinkDeliveryActiveChange?.(deliveryActive)
+    }, [deliveryActive, loading, loadError, onLinkDeliveryActiveChange])
+    const deliveryCosts = useMemo(() => ({
+        whatsapp: providerBilling(deliveryProviders.whatsapp),
+        ota_inbox: providerBilling(deliveryProviders.ota_inbox),
+    }), [deliveryProviders])
+    const scrollToDelivery = useCallback(() => {
+        document.getElementById(CHECKIN_LINK_DELIVERY_ANCHOR)?.scrollIntoView({ behavior: "smooth", block: "start" })
+    }, [])
 
     return (
         <div className="space-y-6">
@@ -310,6 +335,8 @@ export function PropertiesAutomation({ onNavigateToDocuments }: Props) {
                         (recibe el link → se identifica → firma → reportes). */}
                     {propertyUuid && !loadError && (
                         <CheckinLinkDeliveryCard
+                            id={CHECKIN_LINK_DELIVERY_ANCHOR}
+                            deliveryRequired={deliveryConfigured === false}
                             propertyUuid={propertyUuid}
                             automation={delivery.automation}
                             providers={deliveryProviders}
@@ -317,6 +344,16 @@ export function PropertiesAutomation({ onNavigateToDocuments }: Props) {
                             existingAutomations={automations}
                             listings={listings}
                             onChanged={(updated) => handleChanged(updated, delivery.automation?.uuid ?? null)}
+                        />
+                    )}
+                    {propertyUuid && !loadError && (
+                        /* `key`: al activar el envío del link se vuelve a pedir el resumen
+                           (su `linkDeliveryConfigured` decide si se ofrece el botón). */
+                        <PendingCheckinLinksCard
+                            key={`${propertyUuid}:${deliveryActive}`}
+                            propertyUuid={propertyUuid}
+                            costs={deliveryCosts}
+                            configureDelivery={{ onClick: scrollToDelivery }}
                         />
                     )}
                     {slots.map(({ key, definition: def, automation }) => {

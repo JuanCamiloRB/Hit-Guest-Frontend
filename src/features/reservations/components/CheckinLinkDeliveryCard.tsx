@@ -64,13 +64,17 @@ export function CheckinLinkDeliveryCard({
     const missingPhone = channelsResolved && channels.includes("whatsapp") && !hasUsablePhone(phone)
     const otaNotApplicable = channelsResolved && channels.includes("ota_inbox") && isOtaApplicable(origin) === false
     // §13.7: email que salió sin estar entre los canales = respaldo tardío.
-    const emailLabel = channelsResolved && isEmailFallback(channels) ? "Email (respaldo)" : CHANNEL_LABEL.email
+    // Con `[]` (importada sin envío) no hay canales de los que el email sea respaldo.
+    const emailLabel = channelsResolved && channels.length > 0 && isEmailFallback(channels) ? "Email (respaldo)" : CHANNEL_LABEL.email
     const nothingSent = !delivery.email && !delivery.whatsapp && !delivery.ota
 
     return (
         <SectionCard
             title="Link de check-in"
-            description={channelsResolved ? `Configurado: ${describeChannels(channels)}` : undefined}
+            description={channelsResolved
+                // `[]` = propiedad importada sin envío activo (contrato 2026-11-28): no sale nada.
+                ? channels.length === 0 ? "Sin envío configurado: no sale por ningún canal" : `Configurado: ${describeChannels(channels)}`
+                : undefined}
         >
             <div className="space-y-4">
                 {nothingSent ? (

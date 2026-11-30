@@ -135,3 +135,56 @@ describe("CheckinLinkDeliveryCard — canal «mensaje en la OTA» (contrato 2026
         })
     })
 })
+
+describe("CheckinLinkDeliveryCard — propiedad importada sin envío (contrato 2026-11-28)", () => {
+    beforeEach(() => {
+        vi.clearAllMocks()
+        mocks.create.mockResolvedValue({ ...automationWith([]), isActive: false, statusProviderId: 10, parameters: {} })
+        mocks.configure.mockImplementation((_uuid: string, payload: { parameters: { channels: string[] } }) =>
+            Promise.resolve(automationWith(payload.parameters.channels)))
+    })
+
+    function renderRequired(automation: PropertyAutomation | null) {
+        return render(
+            <CheckinLinkDeliveryCard
+                deliveryRequired
+                propertyUuid="property"
+                automation={automation}
+                providers={{ whatsapp: whatsappProvider, ota_inbox: otaProvider }}
+                pmsConnected={false}
+                existingAutomations={automation ? [automation] : []}
+                listings={[]}
+                onChanged={vi.fn()}
+            />,
+        )
+    }
+
+    it("dice que no sale nada, ni email, y permite activar «solo email» sin tocar casillas", async () => {
+        renderRequired(null)
+        expect(screen.getByText(/no envía ningún link de check-in, ni por email/)).toBeInTheDocument()
+        expect(screen.getByText("Sin configurar")).toBeInTheDocument()
+        expect(screen.queryByText(/El email va siempre/)).toBeNull()
+        fireEvent.click(screen.getByRole("button", { name: "Activar envío" }))
+
+        await waitFor(() => expect(mocks.configure).toHaveBeenCalledWith("delivery", {
+            statusProviderId: 8,
+            parameters: { channels: ["email"] },
+        }))
+        expect(mocks.create).toHaveBeenCalledTimes(1)
+    })
+
+    it("con el envío ya activo vuelve a ser «Guardar» y exige un cambio", () => {
+        renderRequired(automationWith(["email"]))
+        expect(screen.queryByText("Sin configurar")).toBeNull()
+        expect(screen.getByRole("button", { name: "Guardar" })).toBeDisabled()
+    })
+
+    it("un 403 al crear no promete que el link salga por email", async () => {
+        mocks.create.mockRejectedValue(new ApiError(403, { message: "Invalid or unauthorized token provided." }))
+        renderRequired(null)
+        fireEvent.click(screen.getByRole("button", { name: "Activar envío" }))
+        await waitFor(() => expect(mocks.toastError).toHaveBeenCalled())
+        expect(mocks.toastError.mock.calls[0][0]).toMatch(/no envía ningún link/)
+        expect(mocks.toastError.mock.calls[0][0]).not.toMatch(/email/)
+    })
+})

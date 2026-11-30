@@ -67,3 +67,20 @@ describe("CheckinLinkDeliveryCard (reserva) — OTA y respaldo (contrato 2026-09
         expect(screen.queryByText(/no vino de un PMS/)).toBeNull()
     })
 })
+
+describe("CheckinLinkDeliveryCard (reserva) — importada sin envío (contrato 2026-11-28)", () => {
+    it("con `[]` dice que no sale por ningún canal y un email pasado no se llama «respaldo»", () => {
+        render(
+            <CheckinLinkDeliveryCard
+                reservationUuid="res"
+                delivery={sentBoth}
+                channels={[]}
+                channelsResolved
+                origin={{ originKnown: true, importSource: "kunas_pms" }}
+            />,
+        )
+        expect(screen.getByText("Sin envío configurado: no sale por ningún canal")).toBeInTheDocument()
+        expect(screen.getByText("Email")).toBeInTheDocument()
+        expect(screen.queryByText("Email (respaldo)")).toBeNull()
+    })
+})

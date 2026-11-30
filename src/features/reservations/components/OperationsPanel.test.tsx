@@ -8,6 +8,9 @@ const mocks = vi.hoisted(() => ({
     getById: vi.fn(),
     sendCheckinLink: vi.fn(),
     toast: { success: vi.fn(), error: vi.fn() },
+    linkChannels: {
+        current: { channels: ["email"], deliveryNotConfigured: false, resolved: false, unitCosts: { whatsapp: null, ota_inbox: null } } as Record<string, unknown>,
+    },
 }))
 
 vi.mock("../services/reservations-service", async (importOriginal) => ({
@@ -23,7 +26,7 @@ vi.mock("./CheckinLinkDeliveryCard", () => ({ CheckinLinkDeliveryCard: () => nul
 vi.mock("./ReservationDialog", () => ({ ReservationDialog: () => null }))
 vi.mock("./RegisterPriceDialog", () => ({ RegisterPriceDialog: () => null }))
 vi.mock("../hooks/useCheckinLinkChannels", () => ({
-    useCheckinLinkChannels: () => ({ channels: ["email"], resolved: false, unitCosts: { whatsapp: null, ota_inbox: null } }),
+    useCheckinLinkChannels: () => mocks.linkChannels.current,
 }))
 
 import { ApiError } from "@/types/api"
@@ -228,5 +231,42 @@ describe("OperationsPanel — enviar el link sin correo del huésped", () => {
         expect(mocks.toast.success).not.toHaveBeenCalled()
         // El diálogo queda abierto para que el PM escriba un correo y reintente.
         expect(screen.getByLabelText("Correo del huésped (opcional)")).toBeInTheDocument()
+    })
+})
+
+describe("OperationsPanel — propiedad importada sin envío del link (contrato 2026-11-28)", () => {
+    const DEFAULT_CHANNELS = mocks.linkChannels.current
+
+    beforeEach(() => {
+        vi.clearAllMocks()
+        resetReservationDetailCache()
+        vi.spyOn(console, "error").mockImplementation(() => {})
+        mocks.getById.mockResolvedValue(detail("Ana García"))
+        mocks.linkChannels.current = DEFAULT_CHANNELS
+    })
+
+    it("con el envío sin configurar el diálogo lo dice, ofrece configurarlo y no deja enviar", async () => {
+        mocks.linkChannels.current = { ...DEFAULT_CHANNELS, channels: [], deliveryNotConfigured: true, resolved: true }
+        render(<OperationsPanel reservationId="r1" />)
+        fireEvent.click(await screen.findByRole("button", { name: /Enviar link de check-in/ }))
+        expect(await screen.findByText(/no sale por\s+ningún canal, ni por email/)).toBeInTheDocument()
+        expect(screen.getByRole("link", { name: "Configurar envío" })).toHaveAttribute("href", "/dashboard/properties/p1?tab=automations")
+        expect(screen.getByRole("button", { name: "Enviar" })).toBeDisabled()
+    })
+
+    it("el 422 LINK_DELIVERY_NOT_CONFIGURED muestra el mensaje del backend con el atajo", async () => {
+        mocks.sendCheckinLink.mockRejectedValue(
+            new ApiError(422, { message: "Crea y activa «Check-in Link Delivery» primero.", code: "LINK_DELIVERY_NOT_CONFIGURED" }),
+        )
+        render(<OperationsPanel reservationId="r1" />)
+        fireEvent.click(await screen.findByRole("button", { name: /Enviar link de check-in/ }))
+        fireEvent.click(await screen.findByRole("button", { name: "Enviar" }))
+        await waitFor(() => expect(mocks.toast.error).toHaveBeenCalledTimes(1))
+        const [title, options] = mocks.toast.error.mock.calls[0]
+        expect(title).toBe("No se pudo enviar el link de check-in")
+        expect(options).toMatchObject({
+            description: "Crea y activa «Check-in Link Delivery» primero.",
+            action: { label: "Configurar envío" },
+        })
     })
 })

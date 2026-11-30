@@ -58,6 +58,8 @@ import { DEFAULT_PROPERTY_THUMBNAIL_URL } from "../lib/property-defaults"
 import { readExternalIdentifierServerErrors } from "../lib/external-pms-ids"
 import { ApiError } from "@/types/api"
 import { RECORD_STATUS, readRecordStatus } from "../lib/record-status"
+import { readLinkDeliveryConfigured } from "../lib/pending-checkin-links"
+import { PendingCheckinLinksDialog, useIsAccountOwner } from "./PendingCheckinLinks"
 import { DeactivationConfirmDialog } from "./DeactivationConfirmDialog"
 import { invalidatePropertiesCaches } from "../lib/properties-cache"
 import { catalogService, CatalogOption } from "@/features/auth/services/catalog-service"
@@ -66,6 +68,9 @@ import { FeedbackBanner } from "@/components/ui/feedback-banner"
 import { isPropertyTab, propertyEditHref, type PropertyTab } from "../lib/property-tabs"
 import { RequiredMark } from "@/components/shared/required-mark"
 import { PROPERTY_FIELD_META, countErrorsByTab, orphanErrorMessages, TAB_LABELS, type FormTabId } from "../lib/property-form-errors"
+
+/** El formulario no carga el catálogo de proveedores: la tarifa se dice «puede generar costo». */
+const UNKNOWN_DELIVERY_COSTS = { whatsapp: null, ota_inbox: null }
 
 interface PropertyFormProps {
     initialData?: any
@@ -88,6 +93,18 @@ export function PropertyForm({ initialData }: PropertyFormProps) {
     // Guardado en espera de que el PM confirme que desactiva la propiedad.
     const [pendingDeactivation, setPendingDeactivation] = useState<PropertyFormData | null>(null)
     const [activeTab, setActiveTab] = useState<PropertyTab>("details")
+    // Contrato 2026-11-28: importada nueva sin envío del link activo = no sale
+    // ningún link. El aviso se retira en cuanto la pestaña lo activa.
+    const initialLinkDelivery = readLinkDeliveryConfigured(initialData)
+    const [deliveryActivated, setDeliveryActivated] = useState(false)
+    const deliveryMissing = !isCreate && initialLinkDelivery === false && !deliveryActivated
+    const handleDeliveryActiveChange = useCallback((active: boolean) => setDeliveryActivated(active), [])
+    // Recién activada desde Detalles: se ofrece el envío de pendientes antes de volver a la lista.
+    const [offerPendingLinks, setOfferPendingLinks] = useState(false)
+    // `initialData` no se relee al quedarse en la pantalla: esto recuerda que ya se activó.
+    const [activatedHere, setActivatedHere] = useState(false)
+    const wasInactive = readRecordStatus(initialData) === "inactive" && !activatedHere
+    const isOwner = useIsAccountOwner()
     const router = useRouter()
     const searchParams = useSearchParams()
 
@@ -265,7 +282,7 @@ export function PropertyForm({ initialData }: PropertyFormProps) {
      */
     async function onSubmit(values: PropertyFormData) {
         const deactivating = !!initialData?.uuid
-            && readRecordStatus(initialData) !== "inactive"
+            && !wasInactive
             && Number(values.statusRecordId) !== RECORD_STATUS.ACTIVE
         if (deactivating) {
             setPendingDeactivation(values)
@@ -286,10 +303,22 @@ export function PropertyForm({ initialData }: PropertyFormProps) {
             const submitValues = withExternalIdsGating(values, !!form.formState.dirtyFields.externalPmsIds)
 
             if (propertyUuid) {
+                const activating = wasInactive && Number(values.statusRecordId) === RECORD_STATUS.ACTIVE
                 await propertiesService.update(propertyUuid, submitValues)
                 invalidatePropertiesCaches()
-                toast.success("Propiedad actualizada")
-                router.push("/dashboard/properties")
+                toast.success(activating ? "Propiedad activada" : "Propiedad actualizada")
+                // Activar no envía nada (contrato 2026-11-28 §3): el dueño decide
+                // aquí si envía los links pendientes; al cerrar, vuelve a la lista.
+                if (activating && isOwner) {
+                    // Se queda en la pantalla: lo guardado pasa a ser el estado limpio.
+                    form.reset(values)
+                    submitLockRef.current = false
+                    setIsLoading(false)
+                    setActivatedHere(true)
+                    setOfferPendingLinks(true)
+                } else {
+                    router.push("/dashboard/properties")
+                }
             } else {
                 // Propiedad y, con su uuid, cada alojamiento en borrador (secuencia fijada en `property-save.ts`).
                 const created = await createPropertyWithUnits({
@@ -396,6 +425,21 @@ export function PropertyForm({ initialData }: PropertyFormProps) {
                                 ))}
                             </ul>
                         )}
+                    </FeedbackBanner>
+                )}
+
+                {deliveryMissing && (
+                    <FeedbackBanner
+                        tone="warning"
+                        action={activeTab !== "automations" ? (
+                            <Button type="button" variant="outline" size="sm" onClick={() => setActiveTab("automations")}>
+                                Configurar envío
+                            </Button>
+                        ) : undefined}
+                    >
+                        {wasInactive
+                            ? "Esta propiedad se importó inactiva y sin automatizaciones. Crea y configura las automatizaciones y el envío del link de check-in; después actívala."
+                            : "Esta propiedad no envía ningún link de check-in, ni por email: configura y activa el envío del link."}
                     </FeedbackBanner>
                 )}
 
@@ -709,7 +753,11 @@ export function PropertyForm({ initialData }: PropertyFormProps) {
 
                     {!isCreate && (
                         <TabsContent value="automations" className="space-y-6">
-                            <PropertiesAutomation onNavigateToDocuments={() => setActiveTab("documents")} />
+                            <PropertiesAutomation
+                                onNavigateToDocuments={() => setActiveTab("documents")}
+                                linkDeliveryConfigured={initialLinkDelivery}
+                                onLinkDeliveryActiveChange={handleDeliveryActiveChange}
+                            />
                         </TabsContent>
                     )}
 
@@ -731,6 +779,24 @@ export function PropertyForm({ initialData }: PropertyFormProps) {
                     </FormActionBar>
                 )}
             </form>
+
+            <PendingCheckinLinksDialog
+                property={offerPendingLinks && initialData?.uuid ? { uuid: initialData.uuid, name: initialData.name ?? "" } : null}
+                costs={UNKNOWN_DELIVERY_COSTS}
+                onClose={() => {
+                    setOfferPendingLinks(false)
+                    router.push("/dashboard/properties")
+                }}
+                configureDelivery={{
+                    // Navegación completa a propósito: la ficha se queda con los
+                    // datos de ANTES de guardar (`initialData`, ids de filas nuevas
+                    // de identificadores externos). Recargarla evita editar sobre
+                    // ellos y reenviar una fila sin su `id`.
+                    onClick: () => {
+                        if (initialData?.uuid) window.location.assign(propertyEditHref(initialData.uuid, "automations"))
+                    },
+                }}
+            />
 
             <DeactivationConfirmDialog
                 target={pendingDeactivation ? { kind: "property", name: pendingDeactivation.name || initialData?.name || "esta propiedad", uuid: initialData?.uuid } : null}
