@@ -89,10 +89,12 @@ export function AuthenticatedImage({ src, alt, className, requireApiOrigin = fal
         const controller = new AbortController()
 
         const token = useAuthStore.getState().user?.token
-        // Idioma del PM: el `message` de un 404 llega en su idioma.
-        const headers: Record<string, string> = { Accept: "image/*", ...localeHeaders() }
         if (!imageRequest) return
         const sameOrigin = imageRequest.resolvedUrl.origin === imageRequest.apiOrigin
+        // Idioma del PM solo hacia la API (el `message` de un 404 llega en su
+        // idioma). A otro host no: son encabezados no simples y obligarían a una
+        // verificación de CORS que un S3 o un CDN puede rechazar.
+        const headers: Record<string, string> = { Accept: "image/*", ...(sameOrigin ? localeHeaders() : {}) }
 
         if (requireApiOrigin && !sameOrigin) {
             // Sin petición: el resultado se fija fuera del cuerpo síncrono del efecto.
@@ -113,9 +115,16 @@ export function AuthenticatedImage({ src, alt, className, requireApiOrigin = fal
                 if (!res.ok) {
                     // El status viaja al estado (no se lanza y se pierde) porque cada
                     // causa se le explica distinto al PM: un 404 es "esta cara del
-                    // documento no está", no "algo salió mal". El `message` solo se
-                    // lee del origen de la API.
-                    const message = sameOrigin ? await readErrorMessage(res) : null
+                    // documento no está", no "algo salió mal".
+                    //
+                    // El `message` del backend SOLO para la evidencia (`requireApiOrigin`)
+                    // y solo en un 404/410: ahí dice «se purgó» o «ese lado no se
+                    // guardó». En 401/403/5xx gana el texto local: el backend manda
+                    // «Unauthenticated.» en inglés, y un 404 de Laravel puede nombrar
+                    // una clase interna (revisión 2026-11-30, comprobado por curl).
+                    const message = requireApiOrigin && sameOrigin && (res.status === 404 || res.status === 410)
+                        ? await readErrorMessage(res)
+                        : null
                     if (mounted) setResult({ src, objectUrl: null, status: "error", httpStatus: res.status, message })
                     return
                 }

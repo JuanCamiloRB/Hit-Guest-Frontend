@@ -29,7 +29,6 @@ export function DocumentThumbnail({
     return (
         <UnstyledButton
             onClick={onClick}
-            aria-label={`Ampliar: ${alt}`}
             className="group relative aspect-3/2 overflow-hidden rounded-lg border border-rule bg-sunk transition-colors hover:border-primary/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         >
             <AuthenticatedImage

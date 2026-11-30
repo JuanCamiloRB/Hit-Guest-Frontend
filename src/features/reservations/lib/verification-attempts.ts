@@ -177,10 +177,16 @@ function readEvidence(raw: unknown): AttemptEvidence {
     }
 }
 
-/** Un intento. `null` sin `id` numérico: sin él no se puede pedir su evidencia. */
+/** Entero, también si llega como texto («41»): un cambio de serialización no vacía la lista. */
+function readId(raw: unknown): number | null {
+    if (typeof raw === "string" && /^\d+$/.test(raw.trim())) return Number(raw.trim())
+    return typeof raw === "number" && Number.isInteger(raw) ? raw : null
+}
+
+/** Un intento. `null` sin `id` entero: sin él no se puede pedir su evidencia. */
 export function readVerificationAttempt(raw: unknown): VerificationAttempt | null {
     const attempt = asRecord(raw)
-    const id = readNumber(attempt?.id)
+    const id = readId(attempt?.id)
     if (!attempt || id === null) return null
     const outcome = readText(attempt.outcome)?.toLowerCase()
     const counts = pick(attempt, "countsAsAttempt", "counts_as_attempt")

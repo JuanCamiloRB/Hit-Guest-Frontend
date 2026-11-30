@@ -317,7 +317,9 @@ function GuestDocumentRow({
 
             {/* Por qué se rechazó y qué hacer (contrato 2026-11-26): antes de las
                 acciones, porque decide cuál conviene (reiniciar, exonerar, soporte). */}
-            {guest.latestRejection && (
+            {/* Falla cerrada: aunque el backend dejara un `latestRejection` viejo,
+                no se pinta junto a un huésped que ya no está rechazado. */}
+            {guest.latestRejection && guest.verificationSignals.currentStep === "rejected" && (
                 <LatestRejectionCard
                     reservationUuid={reservationUuid}
                     guestUuid={guest.uuid}

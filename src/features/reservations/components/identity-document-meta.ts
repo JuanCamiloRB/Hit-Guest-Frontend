@@ -141,14 +141,6 @@ function capturedByLabel(capturedBy: IdentityCapturedBy | null): string | null {
 }
 
 /**
- * Fecha de captura, **sin hora**.
- *
- * `capturedAt` llega como `"Y-m-d H:i:s"` sin zona horaria, y
- * `new Date("2026-08-14 12:00:00")` se interpreta como hora LOCAL: mostrar la
- * hora daría un valor desplazado y con toda la pinta de ser correcto. La fecha
- * sola no tiene ese problema y es lo que el PM necesita.
- */
-/**
  * Fecha y hora de un ISO-8601 con zona, en el formato de la ficha
  * («26 nov 2026, 6:56 p. m.»), en la zona del navegador del PM. Una sola
  * función para toda la tarjeta de documentos: verificado, exoneración e
@@ -161,6 +153,14 @@ export function formatDateTime(value?: string | null): string | null {
     return new Intl.DateTimeFormat("es-CO", { dateStyle: "medium", timeStyle: "short" }).format(date)
 }
 
+/**
+ * Fecha de captura, **sin hora**.
+ *
+ * `capturedAt` llega como `"Y-m-d H:i:s"` sin zona horaria, y
+ * `new Date("2026-08-14 12:00:00")` se interpreta como hora LOCAL: mostrar la
+ * hora daría un valor desplazado y con toda la pinta de ser correcto. La fecha
+ * sola no tiene ese problema y es lo que el PM necesita.
+ */
 export function formatCapturedAt(value: string | null): string | null {
     if (!value) return null
     const [datePart] = value.split(" ")

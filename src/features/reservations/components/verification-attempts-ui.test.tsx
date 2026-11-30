@@ -104,6 +104,16 @@ describe("LatestRejectionCard en la ficha", () => {
         expect(screen.queryByText(/intento\.|intentos\./)).toBeNull()
     })
 
+    it("con un `latestRejection` viejo y el huésped ya no rechazado, no hay tarjeta (falla cerrada)", async () => {
+        mocks.getGuests.mockResolvedValue([guest({
+            verificationStatus: "approved",
+            verificationSignals: { ...EMPTY_VERIFICATION_SIGNALS, reported: true, status: "approved", currentStep: "form" },
+        })])
+        render(<GuestDocumentsCard reservationUuid="res-1" />)
+        await screen.findByText("Ana Ruiz")
+        expect(screen.queryByText(/Último intento rechazado/)).toBeNull()
+    })
+
     it("sin `latestRejection` no hay tarjeta", async () => {
         mocks.getGuests.mockResolvedValue([guest({ latestRejection: null })])
         render(<GuestDocumentsCard reservationUuid="res-1" />)
@@ -127,7 +137,7 @@ describe("VerificationAttemptDetail", () => {
 
     it("la vista ampliada también exige el origen de la API", () => {
         render(<VerificationAttemptDetail attempt={attempt()} />)
-        fireEvent.click(screen.getByRole("button", { name: /Ampliar: Intento del .+ — Frente/ }))
+        fireEvent.click(screen.getByRole("button", { name: /Intento del .+ — Frente/ }))
         const dialog = screen.getByRole("dialog")
         expect(within(dialog).getByRole("img")).toHaveAttribute("data-require-api-origin", "true")
     })

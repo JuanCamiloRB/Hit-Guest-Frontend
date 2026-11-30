@@ -158,3 +158,39 @@ describe("AuthenticatedImage — evidencia (contrato 2026-11-26)", () => {
         expect(signal!.aborted).toBe(true)
     })
 })
+
+describe("AuthenticatedImage — el `message` del backend solo para evidencia 404 (revisión 2026-11-30)", () => {
+    const jsonError = (status: number, message: string) => ({
+        ok: false, status,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: async () => ({ message }),
+    })
+
+    it("un 401 JSON de un documento sigue diciendo «Sesión expirada», no «Unauthenticated.»", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonError(401, "Unauthenticated.")))
+        render(<AuthenticatedImage src={API_IMAGE} alt="Documento" />)
+        expect(await screen.findByText("Sesión expirada")).toBeInTheDocument()
+        expect(screen.queryByText("Unauthenticated.")).toBeNull()
+    })
+
+    it("un 404 de Laravel en un documento no muestra el nombre de una clase interna", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonError(404, "No query results for model [App\\Models\\Guest].")))
+        render(<AuthenticatedImage src={API_IMAGE} alt="Documento" />)
+        expect(await screen.findByText("No disponible")).toBeInTheDocument()
+        expect(screen.queryByText(/App\\Models/)).toBeNull()
+    })
+
+    it("en evidencia, un 401 o 403 también usa el texto local", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonError(403, "This action is unauthorized.")))
+        render(<AuthenticatedImage src={API_IMAGE} alt="Evidencia" requireApiOrigin />)
+        expect(await screen.findByText("Sin permiso")).toBeInTheDocument()
+    })
+
+    it("a otro host no le manda los encabezados de idioma (evita una verificación de CORS)", async () => {
+        const fetchMock = vi.fn().mockResolvedValue(imageResponse())
+        vi.stubGlobal("fetch", fetchMock)
+        render(<AuthenticatedImage src="https://cdn.otro-host.com/foto.jpg" alt="Documento" />)
+        await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+        expect(fetchMock.mock.calls[0][1].headers).toEqual({ Accept: "image/*" })
+    })
+})

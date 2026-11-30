@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { Fragment, useState } from "react"
 import { Image as ImageIcon } from "lucide-react"
 import { DefinitionItem } from "@/components/ui/definition-list"
 import { Disclosure } from "@/components/ui/disclosure"
@@ -41,17 +41,20 @@ export function VerificationAttemptDetail({ attempt }: { attempt: VerificationAt
         <div data-slot="verification-attempt-detail" className="space-y-3">
             {hasFacts && (
                 <dl className="space-y-2.5">
+                    {/* Un `<dl>` solo admite `div > dt/dd`: cada par va suelto, sin otro div. */}
                     {attempt.explanations.map((explanation, index) => (
-                        <div key={index} className="space-y-2.5">
+                        <Fragment key={index}>
                             {explanation.meaning && <DefinitionItem label="Qué significa">{explanation.meaning}</DefinitionItem>}
                             {explanation.action && <DefinitionItem label="Qué hacer">{explanation.action}</DefinitionItem>}
-                        </div>
+                        </Fragment>
                     ))}
 
                     {numberIssue?.kind === "unreadable" && (
-                        <DefinitionItem label="Número del documento" hint="Es un error de lectura de HIT, no del huésped.">
+                        <DefinitionItem label="Número del documento">
                             HIT no encontró un número{numberIssue.label ? <> junto a «{numberIssue.label}»</> : null}.
                             {numberIssue.read && <> Se leyó: <span className="font-medium text-warning">«{numberIssue.read}»</span>.</>}
+                            {/* No va en `hint`: ese texto se recorta a una línea. */}
+                            <span className="mt-0.5 block text-xs text-ink-3">Es un error de lectura de HIT, no del huésped.</span>
                         </DefinitionItem>
                     )}
                     {numberIssue?.kind === "mismatch" && (

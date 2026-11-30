@@ -76,7 +76,9 @@ function AttemptsBody({ reservationUuid, guestUuid }: { reservationUuid: string;
         const controller = new AbortController()
         reservationsService
             .getVerificationAttempts(reservationUuid, guestUuid, controller.signal)
-            .then(({ attempts, meta }) => setResult({ request, status: "ready", attempts, meta }))
+            .then(({ attempts, meta }) => {
+                if (!controller.signal.aborted) setResult({ request, status: "ready", attempts, meta })
+            })
             .catch((error: unknown) => {
                 if (controller.signal.aborted) return
                 // El 404 («el huésped no es de esta reserva») trae su `message`.

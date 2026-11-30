@@ -130,8 +130,10 @@ describe("readVerificationAttempt", () => {
         ])
     })
 
-    it("sin `id` numérico no hay intento", () => {
-        expect(readVerificationAttempt({ ...textract(), id: "41" })).toBeNull()
+    it("sin `id` entero no hay intento; un entero en texto sí cuenta", () => {
+        expect(readVerificationAttempt({ ...textract(), id: "41" })?.id).toBe(41)
+        expect(readVerificationAttempt({ ...textract(), id: "abc" })).toBeNull()
+        expect(readVerificationAttempt({ ...textract(), id: 4.5 })).toBeNull()
         expect(readVerificationAttempt(null)).toBeNull()
         expect(readVerificationAttempt([textract()])).toBeNull()
     })
