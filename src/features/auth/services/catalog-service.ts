@@ -51,6 +51,11 @@ export function normalizeCountryTimezones(value: unknown): string[] {
 export interface IdentificationTypeOption {
     id: number
     name: string
+    /**
+     * Código estable del tipo (`cc`, `ti`, `passport`…; verificado contra
+     * `?country=CO` el 2026-12-02). `null` si no vino: nadie decide por el nombre.
+     */
+    slug: string | null
     requiresBackImage: boolean
     applicableCountries: string[]
 }
@@ -150,6 +155,7 @@ export class CatalogService {
                 return {
                     id: Number(item.id),
                     name: item.name || item.nameTranslations?.es || item.label || "Sin nombre",
+                    slug: typeof item.slug === "string" && item.slug.trim() ? item.slug.trim().toLowerCase() : null,
                     requiresBackImage: params.requiresBackImage ?? params.requires_back_image ?? true,
                     applicableCountries: params.applicableCountries ?? params.applicable_countries ?? [],
                 }

@@ -2569,6 +2569,29 @@ endpoint de fotos sigue sin verificarse en vivo.
   contarlo exacto (solo ve el último motivo): backend lo está resolviendo de su
   lado. No implementar en el front hasta que llegue.
 
+### Agregado 2026-11-29: `qualityRejections` y la sugerencia del pasaporte (front IMPLEMENTADO 2026-12-02, sin commit)
+
+- ✅ `verification.qualityRejections` YA llega en producción: comprobado el
+  2026-12-02 en `GET /reservations/{r}/guests` (todos los huéspedes traen la
+  clave, entero). Cuenta los intentos gastados rechazados por
+  `failureReason === 'document_image_quality'`; vuelve a 0 con el reinicio del PM.
+  En el 422 de la subida OCR y en el bloque del portal: según la nota, sin curl
+  propio (hace falta un huésped real rechazado).
+- ✅ `GET /catalogs/identification-types?country=CO` trae `slug`: 3 `cc`,
+  4 `ce`, 40 `passport`, 844 `rc`, 41 `pe`, 42 `pt`, 843 `ti`. Antes
+  `getIdentificationTypesV2` lo descartaba; ahora lo mapea (minúsculas, `null`
+  si no vino). Nunca decidir el tipo por el nombre.
+- Regla (`shouldSuggestPassport` en `verification-failure-meta.ts`): `cc`/`ti`
+  + `qualityRejections >= 2` + reintento → «Si tienes pasaporte, úsalo…» con el
+  mismo enlace a `/identify` de `UNSUPPORTED_DOCUMENT_LAYOUT` (dentro del aviso
+  de la captura en `VerifyScreen`). Solo el flujo OCR (`document_upload`): la
+  cifra se lee del 422 (`readUploadVerification`); en Didit el huésped elige el
+  documento en el widget — pendiente de que backend diga si aplica allí.
+- Trampa: con OCR la pantalla completa de rechazo solo aparece SIN reintento, y
+  `applyOutcome` (sondeo) es exclusivo de Didit: la sugerencia allí no se ve nunca.
+- `failureReason` `document_expired` (vencido del OCR, antes
+  `document_not_approved`) ya tiene texto en `FAILURE_COPY`; antes caía al genérico.
+
 ## 2d. Verificado ≠ check-in completado (columna CHECK-IN de la lista)
 
 ✅ **Son dos ejes distintos del contrato, y confundirlos ya costó un bug**

@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
     startVerification: vi.fn(),
     loadSession: vi.fn(),
     saveRaw: vi.fn(),
-    identificationTypes: [{ id: 5, requiresBackImage: false }],
+    identificationTypes: [{ id: 5, requiresBackImage: false }] as { id: number; slug?: string; requiresBackImage: boolean }[],
     session: {
         guestUuid: "guest",
         guestName: "Ada",
@@ -857,6 +857,85 @@ describe("VerifyScreen — exoneración del PM (waived)", () => {
         await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
 
         expect(mocks.toastSuccess).toHaveBeenCalledWith("Identidad verificada exitosamente")
+    })
+})
+
+describe("VerifyScreen — sugerencia del pasaporte por rechazos de calidad (contrato 2026-11-29 §4.1)", () => {
+    beforeEach(() => {
+        vi.useRealTimers()
+        vi.clearAllMocks()
+        localStorage.clear()
+        mocks.identificationTypes = [{ id: 5, slug: "cc", requiresBackImage: false }]
+        mocks.session.verification = { type: "document_upload" }
+        mocks.loadSession.mockReturnValue(mocks.session)
+    })
+
+    async function uploadAndReject(verification: Record<string, unknown>, errorType = "LOW_QUALITY_IMAGE") {
+        mocks.uploadDocumentImages.mockRejectedValue(Object.assign(
+            new Error("La imagen del documento es de baja calidad."),
+            { status: 422, errorType, verification },
+        ))
+        const { container } = render(
+            <VerifyScreen reservationUuid="reservation" guestUuid="guest" basePath="/checkin/reservation" />,
+        )
+        await screen.findByText("Verifica tu Identidad")
+        // El catálogo (de donde sale el `slug`) se resuelve en un efecto aparte.
+        await act(async () => { await Promise.resolve() })
+        const documentInputs = container.querySelectorAll<HTMLInputElement>('input[type="file"]')
+        fireEvent.change(documentInputs[0], {
+            target: { files: [new File(["front"], "front.jpg", { type: "image/jpeg" })] },
+        })
+        fireEvent.click(screen.getByRole("button", { name: "Continuar" }))
+        await screen.findByText("Tomar selfie")
+        const selfieInput = container.querySelector<HTMLInputElement>('input[type="file"]')!
+        fireEvent.change(selfieInput, {
+            target: { files: [new File(["selfie"], "selfie.jpg", { type: "image/jpeg" })] },
+        })
+        fireEvent.click(screen.getByRole("button", { name: "Analizar Documento" }))
+        // El rechazo ya está en pantalla (aviso en la captura o pantalla de rechazo).
+        await screen.findAllByText(/baja calidad|Este formato de documento/)
+    }
+
+    it("cédula con 2 rechazos por calidad: sugiere el pasaporte con el enlace para cambiar el tipo", async () => {
+        await uploadAndReject({ canRetry: true, attemptsRemaining: 1, qualityRejections: 2 })
+        expect(screen.getByText(/Si tienes pasaporte, úsalo/)).toBeInTheDocument()
+        expect(screen.getByRole("link", { name: "Cambiar el tipo de documento a pasaporte" }))
+            .toHaveAttribute("href", "/checkin/reservation/identify")
+    })
+
+    it("tarjeta de identidad también", async () => {
+        mocks.identificationTypes = [{ id: 5, slug: "ti", requiresBackImage: false }]
+        await uploadAndReject({ canRetry: true, attemptsRemaining: 1, qualityRejections: 2 })
+        expect(screen.getByText(/Si tienes pasaporte, úsalo/)).toBeInTheDocument()
+    })
+
+    it("con 1 rechazo por calidad todavía no", async () => {
+        await uploadAndReject({ canRetry: true, attemptsRemaining: 2, qualityRejections: 1 })
+        expect(screen.getByText("La imagen del documento es de baja calidad.")).toBeInTheDocument()
+        expect(screen.queryByText(/Si tienes pasaporte/)).toBeNull()
+    })
+
+    it("si el documento ya es pasaporte, no", async () => {
+        mocks.identificationTypes = [{ id: 5, slug: "passport", requiresBackImage: false }]
+        await uploadAndReject({ canRetry: true, attemptsRemaining: 1, qualityRejections: 2 })
+        expect(screen.queryByText(/Si tienes pasaporte/)).toBeNull()
+    })
+
+    it("sin la cifra del backend no se sugiere", async () => {
+        await uploadAndReject({ canRetry: true, attemptsRemaining: 1 })
+        expect(screen.queryByText(/Si tienes pasaporte/)).toBeNull()
+    })
+
+    it("sin reintento (canRetry:false) no se sugiere", async () => {
+        await uploadAndReject({ canRetry: false, attemptsRemaining: 0, qualityRejections: 3 })
+        expect(await screen.findByText("Verificación no exitosa")).toBeInTheDocument()
+        expect(screen.queryByText(/Si tienes pasaporte/)).toBeNull()
+    })
+
+    it("UNSUPPORTED_DOCUMENT_LAYOUT conserva su propio enlace, sin duplicarlo", async () => {
+        await uploadAndReject({ canRetry: true, attemptsRemaining: 1, qualityRejections: 2 }, "UNSUPPORTED_DOCUMENT_LAYOUT")
+        expect(screen.getAllByRole("link", { name: "Cambiar el tipo de documento a pasaporte" })).toHaveLength(1)
+        expect(screen.queryByText(/Si tienes pasaporte/)).toBeNull()
     })
 })
 

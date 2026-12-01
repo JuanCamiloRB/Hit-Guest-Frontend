@@ -90,3 +90,22 @@ describe("catalogService.getReservationSources — nunca inventa ids de canal", 
         ])
     })
 })
+
+describe("catalogService.getIdentificationTypesV2 — el `slug` del tipo de documento", () => {
+    afterEach(() => vi.unstubAllGlobals())
+
+    it("lo conserva en minúsculas (`cc`, `ti`, `passport`); sin slug, `null`", async () => {
+        vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: [
+            { id: 3, name: "Citizenship Card", slug: "CC", parameters: { requires_back_image: true } },
+            { id: 40, name: "Passport", slug: "passport", parameters: { requires_back_image: false } },
+            { id: 9, name: "Otro", slug: "  ", parameters: {} },
+        ] }), { status: 200 })))
+        // País propio: la caché del servicio es por país.
+        const types = await new CatalogService().getIdentificationTypesV2("ZZ")
+        expect(types.map(t => ({ id: t.id, slug: t.slug, requiresBackImage: t.requiresBackImage }))).toEqual([
+            { id: 3, slug: "cc", requiresBackImage: true },
+            { id: 40, slug: "passport", requiresBackImage: false },
+            { id: 9, slug: null, requiresBackImage: true },
+        ])
+    })
+})

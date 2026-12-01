@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { attemptsRemainingNotice, describeVerificationFailure } from "./verification-failure-meta"
+import { attemptsRemainingNotice, describeVerificationFailure, shouldSuggestPassport } from "./verification-failure-meta"
 
 describe("describeVerificationFailure", () => {
     it("cada código del contrato 2026-09-02 tiene instrucción propia, sin nombrar el código", () => {
@@ -23,6 +23,11 @@ describe("describeVerificationFailure", () => {
         expect(describeVerificationFailure("service_unavailable", true)).toMatch(/no se descontó/)
     })
 
+    it("`document_expired` (vencido del OCR propio desde 2026-11-26) tiene copy propio, no el genérico", () => {
+        expect(describeVerificationFailure("document_expired", false)).toMatch(/vencido/)
+        expect(describeVerificationFailure("document_expired", true)).toMatch(/vencido/)
+    })
+
     it("los motivos legacy conservan su copy de siempre", () => {
         expect(describeVerificationFailure("expired", false)).toBe("Tu documento está vencido.")
         expect(describeVerificationFailure("ocr_rejected", true)).toMatch(/fotos más claras/)
@@ -38,5 +43,30 @@ describe("attemptsRemainingNotice", () => {
         // Con 0 el backend manda canRetry:false — el aviso sobraría junto al
         // fallo definitivo.
         expect(attemptsRemainingNotice(0)).toBeNull()
+    })
+})
+
+describe("shouldSuggestPassport (contrato 2026-11-29 §4.1)", () => {
+    const base = { documentSlug: "cc", qualityRejections: 2, canRetry: true }
+
+    it("cédula o tarjeta de identidad con 2 o más rechazos por calidad y reintento: sí", () => {
+        expect(shouldSuggestPassport(base)).toBe(true)
+        expect(shouldSuggestPassport({ ...base, documentSlug: "ti", qualityRejections: 3 })).toBe(true)
+    })
+
+    it("con menos de 2 rechazos por calidad: no", () => {
+        expect(shouldSuggestPassport({ ...base, qualityRejections: 1 })).toBe(false)
+        expect(shouldSuggestPassport({ ...base, qualityRejections: 0 })).toBe(false)
+    })
+
+    it("otro documento (pasaporte, cédula de extranjería) o tipo desconocido: no", () => {
+        expect(shouldSuggestPassport({ ...base, documentSlug: "passport" })).toBe(false)
+        expect(shouldSuggestPassport({ ...base, documentSlug: "ce" })).toBe(false)
+        expect(shouldSuggestPassport({ ...base, documentSlug: null })).toBe(false)
+    })
+
+    it("sin la cifra del backend o sin reintento: no", () => {
+        expect(shouldSuggestPassport({ ...base, qualityRejections: undefined })).toBe(false)
+        expect(shouldSuggestPassport({ ...base, canRetry: false })).toBe(false)
     })
 })

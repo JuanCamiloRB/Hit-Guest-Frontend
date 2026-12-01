@@ -35,3 +35,17 @@ describe("readUploadVerification — bloque verification de la subida OCR (2026-
         expect(readUploadVerification([])).toBeUndefined()
     })
 })
+
+describe("qualityRejections (contrato 2026-11-29)", () => {
+    it("entra solo como entero ≥ 0, en camelCase o snake_case", () => {
+        expect(readUploadVerification({ canRetry: true, qualityRejections: 2 })).toEqual({ canRetry: true, qualityRejections: 2 })
+        expect(readUploadVerification({ quality_rejections: 0 })).toEqual({ qualityRejections: 0 })
+    })
+
+    it("un valor que no es entero ≥ 0 se trata como ausente", () => {
+        expect(readUploadVerification({ canRetry: true, qualityRejections: "2" })).toEqual({ canRetry: true })
+        expect(readUploadVerification({ canRetry: true, qualityRejections: -1 })).toEqual({ canRetry: true })
+        expect(readUploadVerification({ canRetry: true, qualityRejections: 1.5 })).toEqual({ canRetry: true })
+        expect(readUploadVerification({ qualityRejections: null })).toBeUndefined()
+    })
+})

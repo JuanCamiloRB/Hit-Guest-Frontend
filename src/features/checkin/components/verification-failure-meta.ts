@@ -22,6 +22,10 @@ const FAILURE_COPY: Record<string, string> = {
     document_not_approved:
         "No pudimos validar tu documento. Verifica que sea un documento vigente y que se vea "
         + "completo en la foto.",
+    // Contrato 2026-11-26: el vencido del OCR propio llega con el mismo código
+    // que Didit (antes `document_not_approved`).
+    document_expired:
+        "Tu documento está vencido. Usa un documento de identidad vigente o contacta al anfitrión.",
     manual_review:
         "No pudimos completar tu verificación automáticamente. Por favor repite el proceso.",
     // Rechazos de la subida OCR con el vocabulario de Didit (contrato 2026-10-03).
@@ -64,4 +68,29 @@ export function attemptsRemainingNotice(attemptsRemaining: number | undefined): 
     return attemptsRemaining === 1
         ? "Te queda 1 intento."
         : `Te quedan ${attemptsRemaining} intentos.`
+}
+
+/** Tipos de documento para los que el backend sugiere el pasaporte (contrato 2026-11-29 §4.1). */
+const PASSPORT_SUGGESTION_DOCUMENTS = new Set(["cc", "ti"])
+const PASSPORT_SUGGESTION_MIN_QUALITY_REJECTIONS = 2
+
+export const PASSPORT_SUGGESTION_MESSAGE =
+    "Si tienes pasaporte, úsalo: suele leerse mejor que la cédula o la tarjeta de identidad."
+
+/**
+ * Regla del portal (contrato 2026-11-29 §4.1): cédula o tarjeta de identidad
+ * con 2 o más rechazos por calidad de la foto → sugerir el pasaporte. Sin el
+ * tipo, sin la cifra o sin reintento no se sugiere: el conteo lo lleva el
+ * backend y el portal no guarda historial.
+ */
+export function shouldSuggestPassport(input: {
+    documentSlug: string | null
+    qualityRejections: number | undefined
+    canRetry: boolean
+}): boolean {
+    return input.canRetry
+        && input.documentSlug !== null
+        && PASSPORT_SUGGESTION_DOCUMENTS.has(input.documentSlug)
+        && input.qualityRejections !== undefined
+        && input.qualityRejections >= PASSPORT_SUGGESTION_MIN_QUALITY_REJECTIONS
 }

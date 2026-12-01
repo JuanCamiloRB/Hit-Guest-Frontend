@@ -13,7 +13,12 @@ import { useIdentifySession } from "@/features/checkin/hooks/useIdentifySession"
 import { ProgressBar } from "@/features/checkin/components/ProgressBar"
 import { DateField } from "@/features/checkin/components/DateField"
 import { isValidDateValue, localDateValue } from "@/features/checkin/lib/date-field"
-import { attemptsRemainingNotice, describeVerificationFailure } from "@/features/checkin/components/verification-failure-meta"
+import {
+    attemptsRemainingNotice,
+    describeVerificationFailure,
+    PASSPORT_SUGGESTION_MESSAGE,
+    shouldSuggestPassport,
+} from "@/features/checkin/components/verification-failure-meta"
 import { exceedsProxyLimit, prepareImageForUpload } from "@/lib/image-upload"
 import { ReassuranceTicker } from "@/features/checkin/components/ReassuranceTicker"
 import { DIDIT_WAIT_SCRIPT } from "@/features/checkin/lib/reassurance"
@@ -138,6 +143,11 @@ export function VerifyScreen({
      */
     const [failureRetryable, setFailureRetryable] = useState(true)
     const [failureAttemptsRemaining, setFailureAttemptsRemaining] = useState<number | undefined>(undefined)
+    // Contrato 2026-11-29: rechazos por calidad de foto que cuenta el backend en
+    // esta reserva (llega en el 422 de la subida OCR). Con `documentSlug` decide
+    // si se sugiere el pasaporte. Didit queda fuera: allí el huésped elige el
+    // documento dentro del widget.
+    const [qualityRejections, setQualityRejections] = useState<number | undefined>(undefined)
     const [progress, setProgress] = useState(0)
     const [frontFile, setFrontFile] = useState<File | null>(null)
     const [backFile, setBackFile] = useState<File | null>(null)
@@ -166,6 +176,8 @@ export function VerifyScreen({
     // Del catálogo de tipos de documento: aplica al flujo OCR. En captura manda
     // la directiva del backend (ver `requiresBackImage` derivado más abajo).
     const [catalogRequiresBackImage, setCatalogRequiresBackImage] = useState<boolean>(true)
+    // `slug` del tipo de documento registrado (`cc`, `ti`, `passport`…); `null` = no se sabe.
+    const [documentSlug, setDocumentSlug] = useState<string | null>(null)
     // Backend-provided (localized) reason the verification failed — shown on the failed screen.
     const [failureMessage, setFailureMessage] = useState<string | null>(null)
 
@@ -227,7 +239,10 @@ export function VerifyScreen({
                 (sessionData?.formSchema?.prefilledData?.identificationTypeId as number | undefined)
             if (typeId) {
                 const match = types.find(t => t.id === Number(typeId))
-                if (match) setCatalogRequiresBackImage(match.requiresBackImage)
+                if (match) {
+                    setCatalogRequiresBackImage(match.requiresBackImage)
+                    setDocumentSlug(match.slug ?? null)
+                }
             }
         }).catch(() => {
             // Fallback: keep requiresBackImage=true (show both fields by default)
@@ -618,6 +633,7 @@ export function VerifyScreen({
         }
         setFailureMessage(null)
         setDocErrorType(null)
+        setQualityRejections(undefined)
         if (isCaptureMode) {
             void handleDocumentUpload()
             return
@@ -649,6 +665,7 @@ export function VerifyScreen({
         // esta rama el huésped veía un «Error en la solicitud» sin salida.
         if (e.status === 413) {
             setDocErrorType(null)
+            setQualityRejections(undefined)
             setFailureMessage(PHOTOS_TOO_LARGE_MESSAGE)
             setVerificationState("idle")
             setCaptureStep("documents")
@@ -680,6 +697,7 @@ export function VerifyScreen({
             : baseMessage
         setDocErrorType(errorType ?? null)
         setFailureMessage(message)
+        setQualityRejections(uploadVerification?.qualityRejections)
 
         // §17 (2026-10-03): «el frontend decide entre reintentar y soporte con
         // `verification.canRetry`». Manda en los DOS sentidos: un motivo que
@@ -748,6 +766,7 @@ export function VerifyScreen({
         }
         setFailureMessage(null)
         setDocErrorType(null)
+        setQualityRejections(undefined)
         setVerificationState("verifying")
         try {
             // Las fotos se recomprimen acá: el proxy corta la petición en 4 MB y
@@ -859,6 +878,7 @@ export function VerifyScreen({
         setSelfieFile(null)
         setOcrResult(null)
         setDocErrorType(null)
+        setQualityRejections(undefined)
         setFailureMessage(null)
         setCaptureStep("documents")
     }
@@ -1248,10 +1268,12 @@ export function VerifyScreen({
                     {failureMessage && (
                         <FeedbackBanner tone="danger" icon={XCircle}>
                             {failureMessage}
-                            {docErrorType === "UNSUPPORTED_DOCUMENT_LAYOUT" && (
+                            {docErrorType === "UNSUPPORTED_DOCUMENT_LAYOUT" ? (
                                 <Button asChild variant="link" size="inline" className="mt-2 flex w-fit">
                                     <Link href={`${basePath}/identify`}>Cambiar el tipo de documento a pasaporte</Link>
                                 </Button>
+                            ) : shouldSuggestPassport({ documentSlug, qualityRejections, canRetry: true }) && (
+                                <PassportSuggestion href={`${basePath}/identify`} />
                             )}
                         </FeedbackBanner>
                     )}
@@ -1330,7 +1352,7 @@ export function VerifyScreen({
                                     type="button"
                                     variant="ghost"
                                     size="sm"
-                                    onClick={() => { setFailureMessage(null); setDocErrorType(null); setCaptureStep("documents") }}
+                                    onClick={() => { setFailureMessage(null); setDocErrorType(null); setQualityRejections(undefined); setCaptureStep("documents") }}
                                 >
                                     ← Documentos
                                 </Button>
@@ -1399,6 +1421,22 @@ export function VerifyScreen({
                     </Button>
                 )}
             </BottomBar>
+        </div>
+    )
+}
+
+/**
+ * Sugerencia del pasaporte tras 2 rechazos por calidad de una cédula o tarjeta
+ * de identidad (contrato 2026-11-29 §4.1). Lleva al mismo cambio de tipo que
+ * `UNSUPPORTED_DOCUMENT_LAYOUT`.
+ */
+function PassportSuggestion({ href }: { href: string }) {
+    return (
+        <div className="mt-2 flex flex-col gap-1">
+            <p>{PASSPORT_SUGGESTION_MESSAGE}</p>
+            <Button asChild variant="link" size="inline" className="w-fit">
+                <Link href={href}>Cambiar el tipo de documento a pasaporte</Link>
+            </Button>
         </div>
     )
 }

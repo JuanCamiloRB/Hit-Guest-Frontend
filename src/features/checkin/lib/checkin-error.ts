@@ -58,6 +58,18 @@ export interface UploadVerificationSnapshot {
     canRetry?: boolean
     attemptsRemaining?: number
     failureReason?: string | null
+    /** Intentos gastados rechazados por la calidad de la foto (contrato 2026-11-29). */
+    qualityRejections?: number
+}
+
+/**
+ * `verification.qualityRejections` (contrato 2026-11-29): solo un entero ≥ 0.
+ * Cualquier otra cosa es «no vino»: decide si se sugiere el pasaporte, y una
+ * sugerencia no puede salir de un número que el backend no afirmó.
+ */
+export function readQualityRejections(raw: Record<string, unknown>): number | undefined {
+    const value = raw.qualityRejections ?? raw.quality_rejections
+    return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined
 }
 
 export function readUploadVerification(raw: unknown): UploadVerificationSnapshot | undefined {
@@ -66,10 +78,12 @@ export function readUploadVerification(raw: unknown): UploadVerificationSnapshot
     const canRetry = v.canRetry ?? v.can_retry
     const attempts = v.attemptsRemaining ?? v.attempts_remaining
     const reason = v.failureReason ?? v.failure_reason
+    const qualityRejections = readQualityRejections(v)
     const snapshot: UploadVerificationSnapshot = {
         ...(typeof canRetry === "boolean" ? { canRetry } : {}),
         ...(typeof attempts === "number" && Number.isFinite(attempts) ? { attemptsRemaining: attempts } : {}),
         ...(typeof reason === "string" || reason === null ? { failureReason: reason } : {}),
+        ...(qualityRejections !== undefined ? { qualityRejections } : {}),
     }
     return Object.keys(snapshot).length > 0 ? snapshot : undefined
 }
