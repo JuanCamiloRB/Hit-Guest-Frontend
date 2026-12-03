@@ -452,7 +452,7 @@ export function WelcomeScreen({ portal, basePath }: WelcomeScreenProps) {
                             <IconBadge icon={IdCard} tone="primary" size="sm" shape="square" className="mt-0.5" />
                             <div>
                                 <p className="text-sm font-semibold text-ink">Documento de identidad</p>
-                                <p className="text-xs text-ink-3 mt-0.5">Pasaporte o cédula original de todos los adultos.</p>
+                                <p className="text-xs text-ink-3 mt-0.5">Cédula o pasaporte original y vigente de todos los adultos. No aceptamos licencia de conducción.</p>
                             </div>
                         </li>
                         <li className="flex items-start gap-3">

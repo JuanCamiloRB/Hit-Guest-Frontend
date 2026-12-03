@@ -8,7 +8,7 @@ import {
 } from "@/features/checkin/lib/main-guest-prefill"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
-import { ArrowLeft, ShieldCheck, Users } from "lucide-react"
+import { ArrowLeft, IdCard, ShieldCheck, Users } from "lucide-react"
 import { Icon } from "@/components/ui/icon"
 import { Note } from "@/components/ui/note"
 import { toast } from "sonner"
@@ -17,6 +17,7 @@ import { checkinService } from "@/features/checkin/services/checkin-service"
 import { useIdentifySession } from "@/features/checkin/hooks/useIdentifySession"
 import { ProgressBar } from "@/features/checkin/components/ProgressBar"
 import { SearchableSelect } from "@/features/checkin/components/SearchableSelect"
+import { AcceptedDocumentsDialog, ACCEPTED_DOCUMENTS_SUMMARY } from "@/features/checkin/components/AcceptedDocumentsDialog"
 import { ReadOnlyField } from "@/components/ui/read-only-field"
 import { CheckboxField } from "@/components/ui/checkbox-field"
 import { CatalogService } from "@/features/auth/services/catalog-service"
@@ -88,6 +89,9 @@ export function IdentifyScreen({
     const { save, saveRaw } = useIdentifySession(reservationUuid)
 
     const [isSubmitting, setIsSubmitting] = useState(false)
+    // Se abre al llegar: el huésped elige el documento aquí, antes de las
+    // fotos. Al retomar un registro el documento ya está elegido.
+    const [acceptedDocsOpen, setAcceptedDocsOpen] = useState(!isResume)
     const [isLoadingCatalogs, setIsLoadingCatalogs] = useState(true)
     const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof IdentifyPayload, string>>>({})
     // No backend field for this — the guest record's own createdAt (set when
@@ -607,6 +611,15 @@ export function IdentifyScreen({
                     </div>
                 )}
 
+                {!isResume && (
+                    <Note icon={IdCard} tone="accent" density="compact">
+                        {ACCEPTED_DOCUMENTS_SUMMARY} No aceptamos licencia de conducción.{" "}
+                        <Button type="button" variant="link" size="inline" onClick={() => setAcceptedDocsOpen(true)}>
+                            Ver documentos aceptados
+                        </Button>
+                    </Note>
+                )}
+
                 {/* Airbnb iCal: el feed no trae ocupación, la declara el titular acá.
                     "incluyéndote" importa — si se descuenta, la reserva queda corta y
                     los acompañantes no podrán registrarse. */}
@@ -700,6 +713,8 @@ export function IdentifyScreen({
                     {isLoadingCatalogs ? "Cargando..." : "Continuar"}
                 </Button>
             </BottomBar>
+
+            <AcceptedDocumentsDialog open={acceptedDocsOpen} onOpenChange={setAcceptedDocsOpen} />
         </div>
     )
 }
