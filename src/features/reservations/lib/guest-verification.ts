@@ -217,3 +217,69 @@ export function describeVerificationWait(signals: GuestVerificationSignals): str
         : ""
     return `Esperando la respuesta del proveedor${since}. Si la espera se vence, aquí aparecerá «Reiniciar verificación»; «Actualizar» relee el estado.`
 }
+
+/**
+ * Si el backend pudo avisarle al huésped que ya puede continuar, tras un
+ * reinicio o una exoneración (nota de backend 2026-12-01, «aviso al huésped
+ * destrabado»). La acción del PM se aplicó en los dos casos; esto solo dice si
+ * el huésped se enteró. `null` = el backend no lo informa (versión anterior).
+ */
+export interface GuestNotice {
+    queued: boolean
+    skipReason: string | null
+}
+
+/**
+ * Lee `guestNoticeQueued`/`guestNoticeSkipReason` del cuerpo entero de la
+ * respuesta, en la raíz o dentro de `data`: la nota no dice en cuál y
+ * desenvolver `data` perdería la raíz. Un `guestNoticeQueued` que no es
+ * booleano no se interpreta.
+ */
+export function readGuestNotice(body: unknown): GuestNotice | null {
+    const record = (value: unknown): Record<string, unknown> | null =>
+        value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+    const root = record(body)
+    for (const source of [root, record(root?.data)]) {
+        if (typeof source?.guestNoticeQueued !== "boolean") continue
+        const reason = source.guestNoticeSkipReason
+        return {
+            queued: source.guestNoticeQueued,
+            skipReason: typeof reason === "string" && reason.trim() ? reason.trim() : null,
+        }
+    }
+    return null
+}
+
+const NOTICE_NOT_SENT = "No pudimos avisarle al huésped. Avísale tú que ya puede continuar."
+
+/**
+ * Qué se le dice al PM sobre el aviso. `null` = nada que agregar: el backend
+ * no informa, o el motivo ya se ve en la ficha (propiedad o anuncio inactivo)
+ * o no aplica (la reserva ya no recibe check-ins). Un motivo desconocido falla
+ * cerrado: se dice que no se avisó, nunca que sí.
+ */
+export function guestNoticeFeedback(
+    notice: GuestNotice | null,
+): { tone: "success" | "warning"; message: string } | null {
+    if (!notice) return null
+    if (notice.queued) return { tone: "success", message: "Le avisamos al huésped que ya puede continuar." }
+    switch (notice.skipReason) {
+        case "PROPERTY_INACTIVE":
+        case "LISTING_INACTIVE":
+        case "CHECKIN_NOT_ALLOWED":
+            return null
+        case "OTA_CHANNEL_OFF":
+        case "WHATSAPP_CHANNEL_OFF":
+            return {
+                tone: "warning",
+                message: "No pudimos avisarle al huésped: el único canal que lo alcanza está apagado. Actívalo en «Check-in Link Delivery» o avísale tú.",
+            }
+        case "LINK_DELIVERY_NOT_CONFIGURED":
+            return {
+                tone: "warning",
+                message: "No pudimos avisarle al huésped: la propiedad no tiene «Check-in Link Delivery». Configúralo o avísale tú que ya puede continuar.",
+            }
+        default:
+            return { tone: "warning", message: NOTICE_NOT_SENT }
+    }
+}

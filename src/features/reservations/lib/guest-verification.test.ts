@@ -8,6 +8,8 @@ import {
     type GuestVerificationSignals,
     type IdentityWaiver,
     describeVerificationWait,
+    guestNoticeFeedback,
+    readGuestNotice,
 } from "./guest-verification"
 
 /**
@@ -202,5 +204,44 @@ describe("describeVerificationWait — por qué no hay botón mientras se espera
         expect(describeVerificationWait({ ...base, status: "pending", isStale: true })).toBeNull()
         expect(describeVerificationWait({ ...base, status: "approved" })).toBeNull()
         expect(describeVerificationWait({ ...base, reported: false, status: null })).toBeNull()
+    })
+})
+
+describe("aviso al huésped destrabado (nota de backend 2026-12-01)", () => {
+    it("lee los campos en la raíz o dentro de data, y nada si el backend no los manda", () => {
+        expect(readGuestNotice({ guestNoticeQueued: true, guestNoticeSkipReason: null }))
+            .toEqual({ queued: true, skipReason: null })
+        expect(readGuestNotice({ message: "ok", data: { guestNoticeQueued: false, guestNoticeSkipReason: "NO_GUEST_CONTACT" } }))
+            .toEqual({ queued: false, skipReason: "NO_GUEST_CONTACT" })
+        expect(readGuestNotice({ data: { retiredAttempts: 1, attemptsRemaining: 3 } })).toBeNull()
+        expect(readGuestNotice({ guestNoticeQueued: "true" })).toBeNull()
+        expect(readGuestNotice(null)).toBeNull()
+    })
+
+    it("dice al PM qué pasó con el aviso, motivo por motivo", () => {
+        const notSent = (skipReason: string) => guestNoticeFeedback({ queued: false, skipReason })
+        expect(guestNoticeFeedback({ queued: true, skipReason: null }))
+            .toEqual({ tone: "success", message: "Le avisamos al huésped que ya puede continuar." })
+        for (const reason of ["NO_GUEST_CONTACT", "CHANNEL_UNAVAILABLE", "NOTICE_FAILED"]) {
+            expect(notSent(reason)).toEqual({
+                tone: "warning",
+                message: "No pudimos avisarle al huésped. Avísale tú que ya puede continuar.",
+            })
+        }
+        expect(notSent("OTA_CHANNEL_OFF")?.message).toMatch(/canal .* está apagado/)
+        expect(notSent("WHATSAPP_CHANNEL_OFF")?.message).toMatch(/canal .* está apagado/)
+        expect(notSent("LINK_DELIVERY_NOT_CONFIGURED")?.message).toMatch(/no tiene «Check-in Link Delivery»/)
+    })
+
+    it("calla lo que la ficha ya muestra o no aplica, y sin datos no promete nada", () => {
+        for (const reason of ["PROPERTY_INACTIVE", "LISTING_INACTIVE", "CHECKIN_NOT_ALLOWED"]) {
+            expect(guestNoticeFeedback({ queued: false, skipReason: reason })).toBeNull()
+        }
+        expect(guestNoticeFeedback(null)).toBeNull()
+    })
+
+    it("un motivo desconocido o ausente falla cerrado: nunca dice que avisó", () => {
+        expect(guestNoticeFeedback({ queued: false, skipReason: "ALGO_NUEVO" })?.tone).toBe("warning")
+        expect(guestNoticeFeedback({ queued: false, skipReason: null })?.tone).toBe("warning")
     })
 })

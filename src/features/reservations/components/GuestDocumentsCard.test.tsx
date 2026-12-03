@@ -325,7 +325,7 @@ describe("GuestDocumentsCard — override del PM sobre la verificación", () => 
     })
 
     it("Reiniciar llama al endpoint con reserva y huésped, y refresca la ficha", async () => {
-        resetGuestVerification.mockResolvedValue("La verificación se reinició.")
+        resetGuestVerification.mockResolvedValue({ message: "La verificación se reinició.", notice: null })
         getGuests.mockResolvedValue([makeGuest({
             uuid: "guest-9",
             isCheckinCompleted: false,
@@ -343,7 +343,7 @@ describe("GuestDocumentsCard — override del PM sobre la verificación", () => 
     })
 
     it("si la acción se aplica pero la ficha no recarga, se dice — no se deja estado viejo con cara de éxito", async () => {
-        resetGuestVerification.mockResolvedValue("La verificación se reinició.")
+        resetGuestVerification.mockResolvedValue({ message: "La verificación se reinició.", notice: null })
         getGuests
             .mockResolvedValueOnce([makeGuest({
                 uuid: "guest-9",
@@ -358,6 +358,50 @@ describe("GuestDocumentsCard — override del PM sobre la verificación", () => 
 
         await waitFor(() => expect(toastWarning).toHaveBeenCalledWith(expect.stringContaining("no pudimos recargar")))
         // La mutación SÍ ocurrió: el éxito no se oculta, se matiza.
+        expect(toastSuccess).toHaveBeenCalledWith("La verificación se reinició.")
+    })
+
+    it("reiniciar le dice al PM si el huésped fue avisado (nota de backend 2026-12-01)", async () => {
+        resetGuestVerification.mockResolvedValue({
+            message: "La verificación se reinició.",
+            notice: { queued: true, skipReason: null },
+        })
+        getGuests.mockResolvedValue([makeGuest({
+            uuid: "guest-9",
+            isCheckinCompleted: false,
+            verificationStatus: "rejected",
+            verificationSignals: rejectedNoRetry,
+        })])
+
+        render(<GuestDocumentsCard reservationUuid="res-1" />)
+        fireEvent.click(await screen.findByRole("button", { name: /Reiniciar verificación/ }))
+
+        await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith(
+            "La verificación se reinició.",
+            { description: "Le avisamos al huésped que ya puede continuar." },
+        ))
+        expect(toastWarning).not.toHaveBeenCalled()
+    })
+
+    it("si el huésped no pudo ser avisado, el PM recibe un aviso aparte para avisarle él", async () => {
+        resetGuestVerification.mockResolvedValue({
+            message: "La verificación se reinició.",
+            notice: { queued: false, skipReason: "NO_GUEST_CONTACT" },
+        })
+        getGuests.mockResolvedValue([makeGuest({
+            uuid: "guest-9",
+            isCheckinCompleted: false,
+            verificationStatus: "rejected",
+            verificationSignals: rejectedNoRetry,
+        })])
+
+        render(<GuestDocumentsCard reservationUuid="res-1" />)
+        fireEvent.click(await screen.findByRole("button", { name: /Reiniciar verificación/ }))
+
+        await waitFor(() => expect(toastWarning).toHaveBeenCalledWith(
+            "No pudimos avisarle al huésped. Avísale tú que ya puede continuar.",
+        ))
+        // La acción sí se aplicó: el éxito se muestra igual.
         expect(toastSuccess).toHaveBeenCalledWith("La verificación se reinició.")
     })
 

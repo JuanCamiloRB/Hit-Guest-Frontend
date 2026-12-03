@@ -19,8 +19,10 @@ import { notifyError } from "@/lib/notify-error"
 import { useAuthStore } from "@/lib/store/auth-store"
 import {
     describeVerificationWait,
+    guestNoticeFeedback,
     resolveGuestVerificationActions,
     waiverReasonError,
+    type GuestNotice,
 } from "../lib/guest-verification"
 import { verificationPendingLabel } from "./identity-document-meta"
 import {
@@ -90,8 +92,13 @@ export function GuestVerificationActions({
      * aplicó pero la ficha no se pudo recargar, el PM tiene que enterarse — si
      * no, lee en pantalla un estado que el backend ya no tiene.
      */
-    const applied = async (message: string) => {
-        toast.success(message)
+    const applied = async (message: string, notice: GuestNotice | null = null) => {
+        // Si el huésped no se enteró, el PM tiene que saberlo para avisarle él:
+        // un aviso aparte, que no se confunda con el éxito de la acción.
+        const feedback = guestNoticeFeedback(notice)
+        if (feedback?.tone === "success") toast.success(message, { description: feedback.message })
+        else toast.success(message)
+        if (feedback?.tone === "warning") toast.warning(feedback.message)
         const reloaded = await onChanged()
         if (!reloaded) {
             toast.warning("La acción se aplicó, pero no pudimos recargar la ficha. Usa «Actualizar» para ver el estado real.")
@@ -101,8 +108,8 @@ export function GuestVerificationActions({
     const handleReset = async () => {
         setBusy("reset")
         try {
-            const message = await reservationsService.resetGuestVerification(reservationUuid, guest.uuid)
-            await applied(message)
+            const { message, notice } = await reservationsService.resetGuestVerification(reservationUuid, guest.uuid)
+            await applied(message, notice)
         } catch (error) {
             console.error("[GuestVerificationActions] reset:", error)
             notifyError(error, "No se pudo reiniciar la verificación")
@@ -116,13 +123,13 @@ export function GuestVerificationActions({
         if (reasonProblem) return
         setBusy("waive")
         try {
-            const message = await reservationsService.waiveGuestVerification(
+            const { message, notice } = await reservationsService.waiveGuestVerification(
                 reservationUuid, guest.uuid, reason,
             )
             setWaiveOpen(false)
             setReason("")
             setReasonTouched(false)
-            await applied(message)
+            await applied(message, notice)
         } catch (error) {
             console.error("[GuestVerificationActions] waiver:", error)
             notifyError(error, "No se pudo exonerar la verificación")

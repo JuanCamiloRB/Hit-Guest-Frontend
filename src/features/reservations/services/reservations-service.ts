@@ -13,8 +13,10 @@ import {
     type GuestIdentityDocument,
 } from "../lib/identity-document"
 import {
+    readGuestNotice,
     readGuestVerificationSignals,
     readIdentityWaiver,
+    type GuestNotice,
     type GuestVerificationSignals,
     type IdentityWaiver,
 } from "../lib/guest-verification"
@@ -306,6 +308,20 @@ export function buildTrafficLight(items: AutomationStatusItem[], checkinComplete
     // If any automation ran, the link was sent
     if (items.length > 0) base.link = "success"
     return base
+}
+
+/** Resultado de reiniciar o exonerar: el mensaje del backend y si el huésped fue avisado. */
+export interface GuestOverrideResult {
+    message: string
+    notice: GuestNotice | null
+}
+
+/** `message` del cuerpo entero, en la raíz o dentro de `data`. */
+function readMessage(body: unknown): string | null {
+    if (!body || typeof body !== "object") return null
+    const root = body as { message?: unknown; data?: { message?: unknown } | null }
+    const message = typeof root.message === "string" ? root.message : root.data?.message
+    return typeof message === "string" && message.trim() ? message : null
 }
 
 export interface ReservationGuest {
@@ -934,6 +950,10 @@ export class ReservationsService {
 
     // ── Override del PM sobre la verificación (contrato 2026-09-08/15) ───────
     //
+    // Reinicio y exoneración devuelven además si el huésped fue avisado
+    // (`notice`, nota de backend 2026-12-01): el cuerpo se lee entero porque
+    // desenvolver `data` perdería `message` y los campos del aviso.
+    //
     // Tres endpoints con el token de sesión del PM. Los 422 llegan con `message`
     // localizado (guest_already_completed, waiver_guest_already_verified,
     // waiver_already_active…) y se muestran TAL CUAL (patrón api-error-ux del
@@ -944,10 +964,13 @@ export class ReservationsService {
      * Bajo riesgo (la ven PM y staff): desatasca y devuelve los intentos; el
      * huésped repite y TIENE que aprobar de verdad. 422 = ya completó.
      */
-    async resetGuestVerification(reservationUuid: string, guestUuid: string): Promise<string> {
+    async resetGuestVerification(reservationUuid: string, guestUuid: string): Promise<GuestOverrideResult> {
         const url = `${API_BASE}/reservations/${reservationUuid}/guests/${guestUuid}/verification/reset`
-        const r = await apiClient.post<{ message?: string }>(url)
-        return r?.message || "La verificación se reinició. El huésped puede volver a intentarlo."
+        const body = await apiClient.post<unknown>(url, undefined, { unwrapData: false })
+        return {
+            message: readMessage(body) || "La verificación se reinició. El huésped puede volver a intentarlo.",
+            notice: readGuestNotice(body),
+        }
     }
 
     /**
@@ -960,10 +983,13 @@ export class ReservationsService {
         reservationUuid: string,
         guestUuid: string,
         reason: string,
-    ): Promise<string> {
+    ): Promise<GuestOverrideResult> {
         const url = `${API_BASE}/reservations/${reservationUuid}/guests/${guestUuid}/verification/waiver`
-        const r = await apiClient.post<{ message?: string }>(url, { reason: reason.trim() })
-        return r?.message || "La verificación quedó exonerada para este huésped."
+        const body = await apiClient.post<unknown>(url, { reason: reason.trim() }, { unwrapData: false })
+        return {
+            message: readMessage(body) || "La verificación quedó exonerada para este huésped.",
+            notice: readGuestNotice(body),
+        }
     }
 
     /**
