@@ -132,6 +132,14 @@ describe("VerifyScreen — captura de documento sin verificación (contrato 2026
         expect(await screen.findByText("Foto Reverso")).toBeInTheDocument()
     })
 
+    it("donde se toman las fotos dice que solo valen cédula o pasaporte, sin otro paso", async () => {
+        render(<VerifyScreen reservationUuid="reservation" guestUuid="guest" basePath="/checkin/reservation" />)
+
+        await screen.findByText("Sube tu documento")
+        expect(screen.getByText(/Solo aceptamos cédula o pasaporte/)).toHaveTextContent(/No aceptamos licencia de conducción/)
+        expect(screen.queryByRole("dialog")).toBeNull()
+    })
+
     it("GUEST_ALREADY_COMPLETED no es un fallo: lleva a la pantalla de éxito", async () => {
         mocks.uploadDocumentImages.mockRejectedValue(Object.assign(new Error("Ya completado"), {
             status: 422,

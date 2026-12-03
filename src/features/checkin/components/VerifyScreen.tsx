@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { ArrowLeft, Camera, Upload, CheckCircle2, XCircle, RotateCcw, FileText, Clock } from "lucide-react"
+import { ArrowLeft, Camera, Upload, CheckCircle2, XCircle, RotateCcw, FileText, Clock, IdCard } from "lucide-react"
 import { Icon } from "@/components/ui/icon"
 import { Note } from "@/components/ui/note"
 import { toast } from "sonner"
@@ -94,6 +94,10 @@ type RetryScope = "selfie" | "documents" | "all" | "none"
  */
 const PHOTOS_TOO_LARGE_MESSAGE =
     "Las fotos pesan demasiado para enviarlas. Vuelve a tomarlas con la cámara del teléfono, sin usar el modo de máxima resolución."
+
+/** Los únicos documentos que se validan; se muestra donde se toman las fotos. */
+export const ACCEPTED_DOCUMENTS_NOTICE =
+    "Solo aceptamos cédula o pasaporte, originales y vigentes. No aceptamos licencia de conducción ni otros documentos."
 
 const DOC_ERROR_UI: Record<string, { retry: RetryScope; message: string }> = {
     FACE_MISMATCH:              { retry: "selfie",    message: "Tu selfie no coincide con el documento. Tómate otra de frente, con buena luz y sin gafas ni gorra." },
@@ -1208,6 +1212,11 @@ export function VerifyScreen({
                                 : "Toma una foto del frente de tu documento. Queda guardado con tu reserva.")
                             : "Sube una foto de tu documento y una selfie para verificar tu identidad."}
                 </p>
+                {/* Un huésped intentó con su licencia de conducción (2026-12-04): se
+                    dice aquí, donde toma las fotos, sin otro paso ni otro clic. */}
+                <Note icon={IdCard} tone="accent">
+                    {ACCEPTED_DOCUMENTS_NOTICE}
+                </Note>
             </div>
 
             {/* Pedido de producto (Didier, 2026-09-02): avisar ANTES de lanzar la

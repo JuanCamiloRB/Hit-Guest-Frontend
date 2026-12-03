@@ -10,12 +10,11 @@ const mocks = vi.hoisted(() => ({
     save: vi.fn(),
     saveRaw: vi.fn(),
     toastError: vi.fn(),
-    searchParam: vi.fn<(key: string) => string | null>(() => null),
 }))
 
 vi.mock("next/navigation", () => ({
     useRouter: () => ({ push: mocks.push, replace: vi.fn() }),
-    useSearchParams: () => ({ get: mocks.searchParam }),
+    useSearchParams: () => ({ get: () => null }),
 }))
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: mocks.toastError, info: vi.fn() } }))
 vi.mock("@/features/checkin/services/checkin-service", () => ({
@@ -46,14 +45,7 @@ function portalWith(reservation: Record<string, unknown>) {
     mocks.getPortal.mockResolvedValue({ reservation, registeredGuests: [], progress: {} })
 }
 
-/** El aviso de documentos aceptados se abre al llegar; se cierra como lo haría el huésped. */
-async function closeAcceptedDocuments() {
-    fireEvent.click(await screen.findByRole("button", { name: "Entendido" }))
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-}
-
 async function fillIdentity() {
-    await closeAcceptedDocuments()
     fireEvent.change(await screen.findByPlaceholderText("Ej. Juan Carlos"), { target: { value: "Ana" } })
     fireEvent.change(screen.getByPlaceholderText("Ej. Rodríguez Barrera"), { target: { value: "Gómez" } })
     fireEvent.click(screen.getByText("Seleccionar país..."))
@@ -288,39 +280,5 @@ describe("IdentifyScreen — cupo agotado (portal §7)", () => {
         await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/checkin/res"))
         expect(mocks.toastError).toHaveBeenCalledWith(message)
         expect(mocks.toastError).not.toHaveBeenCalledWith("Por favor revisa los campos marcados")
-    })
-})
-
-describe("IdentifyScreen — documentos aceptados", () => {
-    beforeEach(() => {
-        vi.clearAllMocks()
-        mocks.searchParam.mockImplementation(() => null)
-        portalWith({})
-        mocks.getGuestFormSchema.mockResolvedValue({ prefilledData: {} })
-    })
-
-    it("al llegar dice que solo vale cédula o pasaporte y que la licencia de conducción no", async () => {
-        render(<IdentifyScreen reservationUuid="res" basePath="/checkin/res" />)
-        const dialog = await screen.findByRole("dialog", { name: "Documentos que aceptamos" })
-        expect(dialog).toHaveTextContent("Cédula")
-        expect(dialog).toHaveTextContent("Pasaporte")
-        expect(dialog).toHaveTextContent(/No aceptamos.*Licencia de conducción/)
-    })
-
-    it("se cierra con «Entendido» y se vuelve a abrir desde el aviso junto al documento", async () => {
-        render(<IdentifyScreen reservationUuid="res" basePath="/checkin/res" />)
-        await closeAcceptedDocuments()
-        expect(screen.getByText(/No aceptamos licencia de conducción/)).toBeInTheDocument()
-
-        fireEvent.click(screen.getByRole("button", { name: "Ver documentos aceptados" }))
-        expect(await screen.findByRole("dialog", { name: "Documentos que aceptamos" })).toBeInTheDocument()
-    })
-
-    it("al retomar un registro el documento ya está elegido: no se abre ni se muestra el aviso", async () => {
-        mocks.searchParam.mockImplementation((key) => (key === "guest_uuid" ? "guest-1" : null))
-        render(<IdentifyScreen reservationUuid="res" basePath="/checkin/res" />)
-        await screen.findByPlaceholderText("Ej. Juan Carlos")
-        expect(screen.queryByRole("dialog")).toBeNull()
-        expect(screen.queryByRole("button", { name: "Ver documentos aceptados" })).toBeNull()
     })
 })
