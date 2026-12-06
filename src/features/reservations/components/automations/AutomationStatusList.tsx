@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { RefreshCw, Zap } from "lucide-react"
 import { Icon } from "@/components/ui/icon"
-import { hasPendingWork, isCredentialsPaused, useAutomationStatus } from "@/features/reservations/hooks/useAutomationStatus"
+import { isCredentialsPaused, useAutomationStatus } from "@/features/reservations/hooks/useAutomationStatus"
 import type { AutomationStatusItem as AutomationStatusItemType } from "@/features/properties/types/automation"
 import { AutomationStatusItem } from "./AutomationStatusItem"
 import { AutomationHistoryModal } from "./AutomationHistoryModal"
@@ -43,8 +43,6 @@ export function AutomationStatusList({ reservationUuid, totalGuests, propertyUui
         }
     }
 
-    const isPolling = hasPendingWork(items, credentialsRejectedKeys)
-
     const handleViewHistory = (item: AutomationStatusItemType) => {
         setHistoryFor({ uuid: item.automationUuid, name: item.automationName })
     }
@@ -58,8 +56,12 @@ export function AutomationStatusList({ reservationUuid, totalGuests, propertyUui
                         así que el encabezado de la sección más importante del
                         panel no se distinguía de un metadato. */}
                     <Heading level={4}>Automatizaciones</Heading>
-                    {/* Mientras hay trabajo pendiente el panel vuelve a consultar solo. */}
-                    <RefreshIndicator active={!isLoading && (isPolling || refreshing)} />
+                    {/* Solo para «Refrescar». El sondeo de fondo no lo enciende: una
+                        identidad que el backend deja en `pending` esperando al
+                        huésped (días, a veces) lo dejaba fijo, como si el panel
+                        estuviera trabado. Lo pendiente ya lo dice la tarjeta
+                        («Procesando», con pulso). */}
+                    <RefreshIndicator active={!isLoading && refreshing} />
                 </div>
                 <Button
                     type="button"

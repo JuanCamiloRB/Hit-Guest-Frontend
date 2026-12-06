@@ -5,9 +5,11 @@ const state = vi.hoisted(() => ({
     value: {} as Record<string, unknown>,
 }))
 
-vi.mock("@/features/reservations/hooks/useAutomationStatus", () => ({
+vi.mock("@/features/reservations/hooks/useAutomationStatus", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/features/reservations/hooks/useAutomationStatus")>()),
     useAutomationStatus: () => state.value,
-    hasPendingWork: () => false,
+    // Hay trabajo pendiente: el indicador igual no debe encenderse por eso.
+    hasPendingWork: () => true,
 }))
 
 import { AutomationStatusList } from "./AutomationStatusList"
@@ -68,5 +70,21 @@ describe("AutomationStatusList — estados (Fase 2.5)", () => {
         await act(async () => { finish() })
         expect(indicator).toBeEmptyDOMElement()
         expect(screen.getByRole("button", { name: "Refrescar" })).not.toHaveAttribute("aria-busy")
+    })
+
+    it("una automatización en `pending` (el sondeo de fondo) no deja «Actualizando…» fijo; la tarjeta dice «Procesando»", () => {
+        state.value = hookState({
+            credentialsRejectedKeys: new Set(),
+            items: [{
+                automationUuid: "id-1", automationName: "Verificación de Identidad (Principal)", providerSlug: "textract",
+                status: "pending", lastError: null, lastRunAt: "2026-12-01 19:12:00", usageRecordId: 107, contractPdfPath: null,
+                wasSuccessful: false, lastSuccessAt: null, requiresCheckin: null, redispatchRequiresCheckin: null,
+                canManualDispatch: false, reservationCheckinCompleted: false, mainGuestCheckinCompleted: false,
+                canDispatch: false, canRedispatch: false, isPerGuest: false, guests: [],
+            }],
+        })
+        render(<AutomationStatusList reservationUuid="r1" totalGuests={1} />)
+        expect(screen.getByText("Procesando")).toBeInTheDocument()
+        expect(document.querySelector("[data-slot=refresh-indicator]")).toBeEmptyDOMElement()
     })
 })

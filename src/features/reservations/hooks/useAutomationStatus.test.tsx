@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { automationActionKey, hasPendingWork, isCredentialsPaused, useAutomationStatus } from "./useAutomationStatus"
+import { automationActionKey, hasPendingWork, isCredentialsPaused, nextPollDelay, useAutomationStatus } from "./useAutomationStatus"
 import type { AutomationGuestStatus, AutomationStatusItem } from "@/features/properties/types/automation"
 
 const mocks = vi.hoisted(() => ({
@@ -307,5 +307,104 @@ describe("useAutomationStatus — 422 seguido de una lectura atrasada (auditorí
         mocks.getReservationStatus.mockResolvedValue([item({ status: "failed", lastRunAt: "2026-11-11 09:40:00", usageRecordId: 8, lastError: "credentials_rejected" })])
         await act(async () => { await result.current.refresh() })
         expect(result.current.credentialsRejectedKeys.has(automationActionKey("tra"))).toBe(true)
+    })
+})
+
+describe("useAutomationStatus — el sondeo se espacia si nada cambia (2026-12-02)", () => {
+    // Identidad de Textract en `pending` esperando al huésped: puede quedar así días.
+    const waiting = [{ ...pendingItem[0], providerSlug: "textract", lastRunAt: "2026-11-29 10:58:08", usageRecordId: 107 }] as AutomationStatusItem[]
+    const changed = [{ ...waiting[0], usageRecordId: 108 }]
+
+    beforeEach(() => {
+        vi.clearAllMocks()
+        vi.useFakeTimers()
+    })
+
+    afterEach(() => vi.useRealTimers())
+
+    const calls = () => mocks.getReservationStatus.mock.calls.length
+    async function advance(ms: number) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+    }
+
+    it("nextPollDelay: igual o error duplica hasta 60 s; un cambio vuelve a 10 s", () => {
+        expect(nextPollDelay(waiting, waiting, 10_000)).toBe(20_000)
+        expect(nextPollDelay(waiting, [{ ...waiting[0] }], 20_000)).toBe(40_000)
+        expect(nextPollDelay(waiting, waiting, 40_000)).toBe(60_000)
+        expect(nextPollDelay(waiting, waiting, 60_000)).toBe(60_000)
+        expect(nextPollDelay(waiting, null, 10_000)).toBe(20_000)
+        expect(nextPollDelay(waiting, changed, 60_000)).toBe(10_000)
+    })
+
+    it("una lectura igual tras otra espera 10, 20, 40 y luego 60 s", async () => {
+        mocks.getReservationStatus.mockResolvedValue(waiting)
+        renderHook(() => useAutomationStatus("res-1"))
+        await act(async () => { await Promise.resolve(); await Promise.resolve() })
+        expect(calls()).toBe(1)
+
+        await advance(10_000)
+        expect(calls()).toBe(2)
+        await advance(19_999)
+        expect(calls()).toBe(2)
+        await advance(1)
+        expect(calls()).toBe(3)
+        await advance(40_000)
+        expect(calls()).toBe(4)
+        await advance(59_999)
+        expect(calls()).toBe(4)
+        await advance(1)
+        expect(calls()).toBe(5)
+        await advance(60_000)
+        expect(calls()).toBe(6)
+    })
+
+    it("si la respuesta cambia, vuelve a 10 s", async () => {
+        mocks.getReservationStatus.mockResolvedValue(waiting)
+        renderHook(() => useAutomationStatus("res-1"))
+        await act(async () => { await Promise.resolve(); await Promise.resolve() })
+        await advance(10_000)
+        await advance(20_000)
+        expect(calls()).toBe(3)
+
+        mocks.getReservationStatus.mockResolvedValue(changed)
+        await advance(40_000)
+        expect(calls()).toBe(4)
+        await advance(10_000)
+        expect(calls()).toBe(5)
+    })
+
+    it("un error (p. ej. 429) también espacia el sondeo", async () => {
+        mocks.getReservationStatus.mockResolvedValueOnce(waiting).mockRejectedValue(Object.assign(new Error("Too many"), { status: 429 }))
+        renderHook(() => useAutomationStatus("res-1"))
+        await act(async () => { await Promise.resolve(); await Promise.resolve() })
+        await advance(10_000)
+        expect(calls()).toBe(2)
+        await advance(19_999)
+        expect(calls()).toBe(2)
+        await advance(1)
+        expect(calls()).toBe(3)
+    })
+
+    it("«Refrescar» vuelve al intervalo base", async () => {
+        mocks.getReservationStatus.mockResolvedValue(waiting)
+        const { result } = renderHook(() => useAutomationStatus("res-1"))
+        await act(async () => { await Promise.resolve(); await Promise.resolve() })
+        await advance(10_000)
+        await advance(20_000)
+        await advance(40_000)
+        expect(calls()).toBe(4)
+
+        await act(async () => { await result.current.refresh() })
+        expect(calls()).toBe(5)
+        await advance(10_000)
+        expect(calls()).toBe(6)
+    })
+
+    it("sin nada pendiente no se vuelve a consultar", async () => {
+        mocks.getReservationStatus.mockResolvedValue([{ ...waiting[0], status: "completed" as const }])
+        renderHook(() => useAutomationStatus("res-1"))
+        await act(async () => { await Promise.resolve(); await Promise.resolve() })
+        await advance(120_000)
+        expect(calls()).toBe(1)
     })
 })

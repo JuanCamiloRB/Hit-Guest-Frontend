@@ -9,7 +9,25 @@ import { readInactiveResourceError } from "@/lib/inactive-resource"
 import { isCredentialsRejectedError, readCredentialsRejectedDispatchError } from "@/lib/credentials-rejection"
 
 const POLL_INTERVAL_MS = 10_000
+/** Tope del sondeo cuando nada cambia (ver `nextPollDelay`). */
+const MAX_POLL_INTERVAL_MS = 60_000
 const COOLDOWN_SECONDS = 300
+
+/**
+ * Espera hasta la próxima consulta automática: 10 s mientras algo cambia, y el
+ * doble cada vez que la respuesta llega igual (o falla) hasta 60 s.
+ *
+ * Por qué (2026-12-02): el backend crea el registro de identidad de Textract en
+ * `pending` apenas el huésped llega al paso de verificación, antes de subir nada
+ * (reserva 01a22806: `pending` desde el 29 nov, huésped `not_started`). Con un
+ * intervalo fijo, un panel abierto consultaba cada 10 s durante días y varias
+ * pestañas llegaban al 429. Cualquier acción del PM (refrescar, despachar,
+ * reintentar) vuelve a 10 s: `scheduleNext` sin espera usa el intervalo base.
+ */
+export function nextPollDelay(previous: AutomationStatusItem[], next: AutomationStatusItem[] | null, delay: number): number {
+    const unchanged = next === null || JSON.stringify(previous) === JSON.stringify(next)
+    return unchanged ? Math.min(delay * 2, MAX_POLL_INTERVAL_MS) : POLL_INTERVAL_MS
+}
 
 /**
  * Clave de una acción: la automatización y, si es por huésped, el huésped
@@ -229,7 +247,8 @@ export function useAutomationStatus(reservationUuid: string): UseAutomationStatu
     }, [reservationUuid, isCurrent])
 
     /**
-     * Reprograma el sondeo mientras haya algo en `pending`.
+     * Reprograma el sondeo mientras haya algo en `pending`, espaciándolo si nada
+     * cambia (`nextPollDelay`). Llamarla sin `delay` vuelve al intervalo base.
      *
      * `mountedRef` se comprueba TAMBIÉN después del await: limpiar el timer al
      * desmontar no cancela una petición en vuelo, y esa continuación volvía a
@@ -237,7 +256,7 @@ export function useAutomationStatus(reservationUuid: string): UseAutomationStatu
      * limpiar — el mismo sondeo zombi que había en el polling de Didit. Sigue
      * pegándole a la API sobre una pantalla que ya no existe.
      */
-    const scheduleNext = useCallback(function scheduleNextPoll(list: AutomationStatusItem[]) {
+    const scheduleNext = useCallback(function scheduleNextPoll(list: AutomationStatusItem[], delay: number = POLL_INTERVAL_MS) {
         if (pollTimerRef.current) clearTimeout(pollTimerRef.current)
         if (!hasPending(list, rejectedRunsRef.current) || !isCurrent()) return
         pollTimerRef.current = setTimeout(async () => {
@@ -245,13 +264,13 @@ export function useAutomationStatus(reservationUuid: string): UseAutomationStatu
             try {
                 const data = await fetchStatus()
                 if (!isCurrent()) return
-                scheduleNextPoll(data)
+                scheduleNextPoll(data, nextPollDelay(list, data, delay))
             } catch {
-                // Network blip — keep polling on the same cadence.
+                // Un error (red, 429) también espacia el sondeo, con la última lista conocida.
                 if (!isCurrent()) return
-                scheduleNextPoll(list)
+                scheduleNextPoll(list, nextPollDelay(list, null, delay))
             }
-        }, POLL_INTERVAL_MS)
+        }, delay)
     }, [fetchStatus, hasPending, isCurrent])
 
     const refresh = useCallback(async () => {
