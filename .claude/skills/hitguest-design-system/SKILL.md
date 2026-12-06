@@ -63,6 +63,7 @@ archivo:
 | Casilla con texto | `CheckboxField` (`label`, `action` fuera de la etiqueta) | `ui/checkbox-field.tsx` |
 | Casilla en tarjeta | `CheckboxCard` (`label`, `description`, `checked`, `onCheckedChange`, `disabled`, `name`, `value`; la tarjeta entera es la etiqueta, `Label htmlFor` hermana del control; dentro de un `<form>` Radix emite un `<input>` oculto que despacha su propio `click`: el `onClick` de la tarjeta lo ignora, si no se forma un bucle de re-marcado, React #185, corregido 2026-11-18) | `ui/checkbox-card.tsx` |
 | Zona de carga | `UploadZone` (`accept`, `multiple`, `status` idle/uploading/error, `title`, `hint`, `uploadingLabel`, `errorMessage`, `onFiles`, `onRejected`, `onRetry`; botón real + `FileInput` hermano) | `ui/upload-zone.tsx` |
+| Foto elegida (vista previa local) | `PhotoPreview` (`file`, `alt`, `onReplace`, `capture`; «Tomar otra» abre su propio `FileInput`) | `ui/photo-preview.tsx` |
 | Superficie | `Surface`, `Card`, `SectionCard` (`tone` inverse/brand/selected/accent/warning/danger/sunk — `accent` es lo destacado, el saldo; `brand` la barra navy del periodo del calendario —, `interactive`, `dashed`, `flat`, `floating`; el título de una tarjeta es `Heading`, no hay `CardTitle`) | `ui/card.tsx`, `ui/section-card.tsx` |
 | Pantalla | `Page`, `PageHeader`, `PageBreadcrumb` | `ui/page.tsx` |
 | Barra lateral del panel | `SidebarProvider`, `SidebarRoot`, `SidebarTrigger`, `SidebarItem`, `SidebarGroupLabel` (contraíble, preferencia en `localStorage`) | `ui/sidebar.tsx` |

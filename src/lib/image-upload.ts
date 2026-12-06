@@ -14,13 +14,22 @@
  * compara contra el tope ANTES de enviar. Si el navegador no puede
  * recomprimir (sin canvas, formato que no decodifica), se manda el original y
  * decide el tope — nunca se bloquea una foto por no poder optimizarla.
+ *
+ * El tope es 3,5 MB y no los 4,0 que pasaron la medición: el multipart suma
+ * cabeceras y límites a los bytes de las fotos, y entre 4,0 (pasa) y 4,3 (413)
+ * no hay margen (nota de backend 2026-12-01, P0-1).
  */
 
-/** Tope del cuerpo que acepta el proxy. Medido, no documentado: ver arriba. */
-export const PROXY_REQUEST_BODY_LIMIT_BYTES = 4 * 1024 * 1024
+const MB = 1024 * 1024
+
+/** Tope del cuerpo que se manda por el proxy, con margen bajo lo medido (ver arriba). */
+export const PROXY_REQUEST_BODY_LIMIT_BYTES = 3.5 * MB
+
+/** El tope en palabras, para los mensajes: «3,5 MB». */
+export const PROXY_REQUEST_BODY_LIMIT_LABEL = `${(PROXY_REQUEST_BODY_LIMIT_BYTES / MB).toLocaleString("es-CO")} MB`
 
 /** Por encima de esto una foto se recomprime; por debajo viaja intacta. */
-export const UPLOAD_IMAGE_TARGET_BYTES = 1024 * 1024
+export const UPLOAD_IMAGE_TARGET_BYTES = MB
 
 /** Lado mayor tras recomprimir. Suficiente para OCR y comparación de rostro. */
 export const UPLOAD_IMAGE_MAX_DIMENSION = 1800
@@ -90,6 +99,38 @@ function loadImage(file: Blob): Promise<HTMLImageElement> {
     })
 }
 
+/** Imagen lista para dibujar en el canvas, con su tamaño ya orientado. */
+interface DecodedImage {
+    source: CanvasImageSource
+    width: number
+    height: number
+    release: () => void
+}
+
+/**
+ * Lee la foto para recomprimirla. Primero con `<img>`, que es lo probado en
+ * producción desde 2026-10; si el navegador no puede (p. ej. una foto enorme
+ * que `<img>` no alcanza a decodificar), segundo intento con
+ * `createImageBitmap`, que aplica la orientación EXIF con
+ * `imageOrientation: "from-image"` (nota de backend 2026-12-01). Si ninguno
+ * puede, lanza y quien llama manda el original.
+ */
+async function decodeImage(file: Blob): Promise<DecodedImage> {
+    try {
+        const image = await loadImage(file)
+        return {
+            source: image,
+            width: image.naturalWidth || image.width,
+            height: image.naturalHeight || image.height,
+            release: () => {},
+        }
+    } catch (imageError) {
+        if (typeof createImageBitmap !== "function") throw imageError
+        const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" })
+        return { source: bitmap, width: bitmap.width, height: bitmap.height, release: () => bitmap.close() }
+    }
+}
+
 function encode(canvas: HTMLCanvasElement, quality: number): Promise<Blob | null> {
     return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality))
 }
@@ -101,8 +142,9 @@ function jpegName(name: string): string {
 /**
  * Devuelve la foto lista para subir: la misma si ya es pequeña, o una copia
  * JPEG reducida. El navegador aplica la orientación EXIF al decodificar en
- * `<img>` (Chrome 81+, Safari 13.1+, Firefox 77+), así que una foto vertical
- * del teléfono no sale acostada. Baja calidad y luego tamaño hasta entrar en
+ * `<img>` (Chrome 81+, Safari 13.1+, Firefox 77+) y `createImageBitmap` la
+ * aplica con `from-image`, así que una foto vertical del teléfono no sale
+ * acostada (`decodeImage`). Baja calidad y luego tamaño hasta entrar en
  * `targetBytes`; si no lo logra, devuelve el mejor intento.
  */
 export async function prepareImageForUpload(file: File, options: PrepareImageOptions = {}): Promise<File> {
@@ -110,10 +152,10 @@ export async function prepareImageForUpload(file: File, options: PrepareImageOpt
     const maxDimension = options.maxDimension ?? UPLOAD_IMAGE_MAX_DIMENSION
     if (file.size <= targetBytes || !file.type.startsWith("image/") || !canvasAvailable()) return file
 
+    let decoded: DecodedImage | null = null
     try {
-        const image = await loadImage(file)
-        const width = image.naturalWidth || image.width
-        const height = image.naturalHeight || image.height
+        decoded = await decodeImage(file)
+        const { source, width, height } = decoded
         if (!width || !height) return file
 
         let scale = Math.min(1, maxDimension / Math.max(width, height))
@@ -125,7 +167,7 @@ export async function prepareImageForUpload(file: File, options: PrepareImageOpt
             canvas.height = Math.max(1, Math.round(height * scale))
             const context = canvas.getContext("2d")
             if (!context) return file
-            context.drawImage(image, 0, 0, canvas.width, canvas.height)
+            context.drawImage(source, 0, 0, canvas.width, canvas.height)
 
             for (const quality of [0.85, 0.75, 0.65]) {
                 const blob = await encode(canvas, quality)
@@ -138,6 +180,8 @@ export async function prepareImageForUpload(file: File, options: PrepareImageOpt
         return best && best.size < file.size ? toFile(best, file) : file
     } catch {
         return file
+    } finally {
+        decoded?.release()
     }
 }
 

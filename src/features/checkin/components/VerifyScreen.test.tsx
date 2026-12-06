@@ -1060,6 +1060,200 @@ describe("VerifyScreen — tope de intentos en la subida OCR (contrato 2026-10-0
         expect(screen.queryByText(/Error en la solicitud/)).toBeNull()
     })
 
+    it("sin respuesta del backend (red, tiempo, 5xx de Vercel): aviso en español a la vista, fotos conservadas, sin pantalla de fallo", async () => {
+        mocks.uploadDocumentImages.mockRejectedValue(Object.assign(
+            new Error("No pudimos enviar tus fotos por un problema de conexión. Revisa tu internet e inténtalo de nuevo: tus fotos se conservan."),
+            { code: "UPLOAD_NETWORK_ERROR" },
+        ))
+        await uploadWithSelfie()
+
+        expect(await screen.findByText(/problema de conexión/, { selector: "[data-slot=feedback-banner] *" })).toBeInTheDocument()
+        expect(screen.queryByText("Verificación no exitosa")).toBeNull()
+        // Vuelve a la selfie con todo guardado: un toque en «Analizar Documento» reenvía.
+        expect(screen.getByText("selfie.jpg")).toBeInTheDocument()
+        mocks.uploadDocumentImages.mockClear()
+        fireEvent.click(screen.getByRole("button", { name: "Analizar Documento" }))
+        await waitFor(() => expect(mocks.uploadDocumentImages).toHaveBeenCalledOnce())
+        const formData = mocks.uploadDocumentImages.mock.calls[0][2] as FormData
+        expect(formData.has("front_image") && formData.has("selfie_image")).toBe(true)
+    })
+
+    const heavy = (name: string, mb: number) => new File([new Uint8Array(mb * 1024 * 1024)], name, { type: "image/jpeg" })
+    const light = (name: string) => new File(["x"], name, { type: "image/jpeg" })
+    async function submitPhotos(container: HTMLElement, front: File, selfie: File) {
+        fireEvent.change(container.querySelectorAll<HTMLInputElement>('input[type="file"]')[0], { target: { files: [front] } })
+        fireEvent.click(screen.getByRole("button", { name: "Continuar" }))
+        await screen.findByText("Tomar selfie")
+        fireEvent.change(container.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [selfie] } })
+        fireEvent.click(screen.getByRole("button", { name: "Analizar Documento" }))
+    }
+    const renderVerify = async () => {
+        const view = render(<VerifyScreen reservationUuid="reservation" guestUuid="guest" basePath="/checkin/reservation" />)
+        await screen.findByText("Verifica tu Identidad")
+        return view
+    }
+
+    it("fotos que el navegador no pudo reducir: el aviso queda a la vista (no solo un toast) y no se envía nada", async () => {
+        // En jsdom no hay canvas: viajan los originales. El frente solo ya supera 3,5 MB.
+        const { container } = await renderVerify()
+        await submitPhotos(container, heavy("front.jpg", 4), light("selfie.jpg"))
+
+        expect(await screen.findByText(/pesan demasiado/, { selector: "[data-slot=feedback-banner] *" })).toBeInTheDocument()
+        expect(mocks.toastError).toHaveBeenCalledWith(expect.stringMatching(/pesan demasiado/))
+        expect(mocks.uploadDocumentImages).not.toHaveBeenCalled()
+        // Vuelve a los documentos, que es donde está la foto que sobra.
+        expect(screen.getByText("front.jpg")).toBeInTheDocument()
+        expect(screen.queryByText("Tomar selfie")).toBeNull()
+    })
+
+    it("si la que no se pudo reducir es la selfie, vuelve a la selfie sin ella (no a los documentos)", async () => {
+        const { container } = await renderVerify()
+        await submitPhotos(container, light("front.jpg"), heavy("selfie.jpg", 4))
+
+        expect(await screen.findByText(/pesan demasiado/, { selector: "[data-slot=feedback-banner] *" })).toBeInTheDocument()
+        expect(mocks.uploadDocumentImages).not.toHaveBeenCalled()
+        expect(screen.getByText("Tomar selfie")).toBeInTheDocument()
+        expect(screen.queryByText("selfie.jpg")).toBeNull()
+    })
+
+    it("el aviso de fotos pesadas no arrastra el enlace de un error anterior", async () => {
+        mocks.uploadDocumentImages.mockRejectedValueOnce(Object.assign(new Error("Usa tu pasaporte."), { status: 422, errorType: "UNSUPPORTED_DOCUMENT_LAYOUT" }))
+        const { container } = await renderVerify()
+        await submitPhotos(container, light("front.jpg"), light("selfie.jpg"))
+        expect(await screen.findByRole("link", { name: "Cambiar el tipo de documento a pasaporte" })).toBeInTheDocument()
+
+        // Segundo intento, ahora con un frente que el navegador no puede reducir.
+        await submitPhotos(container, heavy("front2.jpg", 4), light("selfie2.jpg"))
+        expect(await screen.findByText(/pesan demasiado/, { selector: "[data-slot=feedback-banner] *" })).toBeInTheDocument()
+        expect(screen.queryByRole("link", { name: "Cambiar el tipo de documento a pasaporte" })).toBeNull()
+        expect(mocks.uploadDocumentImages).toHaveBeenCalledTimes(1)
+    })
+
+    it("envío detenido (UPLOAD_TIMEOUT): su propio aviso, fotos conservadas", async () => {
+        mocks.uploadDocumentImages.mockRejectedValue(Object.assign(
+            new Error("El envío de tus fotos no obtuvo respuesta. Revisa tu conexión e inténtalo de nuevo: tus fotos se conservan."),
+            { code: "UPLOAD_TIMEOUT" },
+        ))
+        await uploadWithSelfie()
+        expect(await screen.findByText(/no obtuvo respuesta/, { selector: "[data-slot=feedback-banner] *" })).toBeInTheDocument()
+        expect(screen.getByText("selfie.jpg")).toBeInTheDocument()
+        expect(screen.queryByText("Verificación no exitosa")).toBeNull()
+    })
+
+    it("en captura de documento, un fallo de conexión vuelve a las fotos (no hay paso de selfie)", async () => {
+        mocks.session.verification = { type: "document_capture", requiresBackImage: false }
+        mocks.uploadDocumentImages.mockRejectedValue(Object.assign(
+            new Error("No pudimos enviar tus fotos por un problema de conexión. Revisa tu internet e inténtalo de nuevo: tus fotos se conservan."),
+            { code: "UPLOAD_NETWORK_ERROR" },
+        ))
+        const { container } = render(<VerifyScreen reservationUuid="reservation" guestUuid="guest" basePath="/checkin/reservation" />)
+        await screen.findByText("Sube tu documento")
+        fireEvent.change(container.querySelectorAll<HTMLInputElement>('input[type="file"]')[0], { target: { files: [light("front.jpg")] } })
+        fireEvent.click(screen.getByRole("button", { name: "Enviar fotos" }))
+
+        expect(await screen.findByText(/problema de conexión/, { selector: "[data-slot=feedback-banner] *" })).toBeInTheDocument()
+        expect(screen.getByText("front.jpg")).toBeInTheDocument()
+        expect(screen.getByRole("button", { name: "Enviar fotos" })).toBeInTheDocument()
+    })
+
+    const BLURRY_FRONT_MESSAGE = "La foto del frente de tu documento se ve borrosa. Tómala de nuevo con buena luz, con el documento apoyado en una superficie y el teléfono quieto. Este intento no cuenta."
+    function blurry(fields: string[] | undefined, message = BLURRY_FRONT_MESSAGE) {
+        return Object.assign(new Error(message), {
+            status: 422,
+            errorType: "DOCUMENT_IMAGE_BLURRY",
+            ...(fields ? { failedFields: fields.map((field) => ({ field, reason: "BLURRY" })) } : {}),
+            verification: { attemptsRemaining: 3, qualityRejections: 0 },
+        })
+    }
+
+    it("foto borrosa del frente (nota 2026-12-01): vuelve a las fotos, quita SOLO el frente, conserva la selfie y no sugiere pasaporte", async () => {
+        mocks.uploadDocumentImages.mockRejectedValueOnce(blurry(["front_image"]))
+        const { container } = render(<VerifyScreen reservationUuid="reservation" guestUuid="guest" basePath="/checkin/reservation" />)
+        await screen.findByText("Verifica tu Identidad")
+        await submitPhotos(container, light("front.jpg"), light("selfie.jpg"))
+
+        // El mensaje del backend tal cual (ya dice qué foto y que no cuenta).
+        expect(await screen.findByText(BLURRY_FRONT_MESSAGE, { selector: "[data-slot=feedback-banner] *" })).toBeInTheDocument()
+        expect(screen.queryByText("Verificación no exitosa")).toBeNull()
+        expect(screen.queryByText(/Si tienes pasaporte/)).toBeNull()
+        // De vuelta en los documentos, el frente quitado y señalado.
+        expect(screen.getByText("Tomar foto o seleccionar")).toBeInTheDocument()
+        expect(screen.queryByText("front.jpg")).toBeNull()
+        expect(screen.getByText("Esta foto salió borrosa. Tómala de nuevo.")).toBeInTheDocument()
+
+        // Otra foto del frente: el aviso del recuadro se va y la selfie sigue ahí.
+        fireEvent.change(container.querySelectorAll<HTMLInputElement>('input[type="file"]')[0], { target: { files: [light("front-2.jpg")] } })
+        expect(screen.queryByText("Esta foto salió borrosa. Tómala de nuevo.")).toBeNull()
+        fireEvent.click(screen.getByRole("button", { name: "Continuar" }))
+        // La selfie se conservó: el paso muestra su vista previa, no el recuadro vacío.
+        expect(await screen.findByText("selfie.jpg")).toBeInTheDocument()
+        expect(screen.queryByText("Tomar selfie")).toBeNull()
+        mocks.uploadDocumentImages.mockResolvedValueOnce({ success: true, extractedData: {} })
+        fireEvent.click(screen.getByRole("button", { name: "Analizar Documento" }))
+        await waitFor(() => expect(mocks.uploadDocumentImages).toHaveBeenCalledTimes(2))
+        const formData = mocks.uploadDocumentImages.mock.calls[1][2] as FormData
+        expect((formData.get("front_image") as File).name).toBe("front-2.jpg")
+        expect((formData.get("selfie_image") as File).name).toBe("selfie.jpg")
+    })
+
+    it("foto borrosa del reverso: quita solo el reverso; el frente se conserva", async () => {
+        mocks.identificationTypes = [{ id: 5, requiresBackImage: true }]
+        mocks.uploadDocumentImages.mockRejectedValueOnce(blurry(["back_image"], "La foto del reverso se ve borrosa. Este intento no cuenta."))
+        const { container } = render(<VerifyScreen reservationUuid="reservation" guestUuid="guest" basePath="/checkin/reservation" />)
+        await screen.findByText("Foto Reverso")
+        const inputs = () => container.querySelectorAll<HTMLInputElement>('input[type="file"]')
+        fireEvent.change(inputs()[0], { target: { files: [light("front.jpg")] } })
+        // Con el frente elegido, [0] es «Tomar otra» del frente y [1] el recuadro del reverso.
+        fireEvent.change(inputs()[1], { target: { files: [light("back.jpg")] } })
+        fireEvent.click(screen.getByRole("button", { name: "Continuar" }))
+        await screen.findByText("Tomar selfie")
+        fireEvent.change(inputs()[0], { target: { files: [light("selfie.jpg")] } })
+        fireEvent.click(screen.getByRole("button", { name: "Analizar Documento" }))
+
+        expect(await screen.findByText(/reverso se ve borrosa/, { selector: "[data-slot=feedback-banner] *" })).toBeInTheDocument()
+        expect(screen.getByText("front.jpg")).toBeInTheDocument()
+        expect(screen.queryByText("back.jpg")).toBeNull()
+        expect(screen.getByText("Subir reverso")).toBeInTheDocument()
+        expect(screen.getAllByText("Esta foto salió borrosa. Tómala de nuevo.")).toHaveLength(1)
+    })
+
+    it("foto borrosa sin `failedFields`: se repiten las dos caras", async () => {
+        mocks.identificationTypes = [{ id: 5, requiresBackImage: true }]
+        mocks.uploadDocumentImages.mockRejectedValueOnce(blurry(undefined))
+        const { container } = render(<VerifyScreen reservationUuid="reservation" guestUuid="guest" basePath="/checkin/reservation" />)
+        await screen.findByText("Foto Reverso")
+        const inputs = () => container.querySelectorAll<HTMLInputElement>('input[type="file"]')
+        fireEvent.change(inputs()[0], { target: { files: [light("front.jpg")] } })
+        fireEvent.change(inputs()[1], { target: { files: [light("back.jpg")] } })
+        fireEvent.click(screen.getByRole("button", { name: "Continuar" }))
+        await screen.findByText("Tomar selfie")
+        fireEvent.change(inputs()[0], { target: { files: [light("selfie.jpg")] } })
+        fireEvent.click(screen.getByRole("button", { name: "Analizar Documento" }))
+
+        await screen.findByText(BLURRY_FRONT_MESSAGE, { selector: "[data-slot=feedback-banner] *" })
+        expect(screen.queryByText("front.jpg")).toBeNull()
+        expect(screen.queryByText("back.jpg")).toBeNull()
+        expect(screen.getAllByText("Esta foto salió borrosa. Tómala de nuevo.")).toHaveLength(2)
+    })
+
+    it("otro rechazo de documento (no borroso) no muestra el aviso de foto borrosa en el recuadro", async () => {
+        mocks.uploadDocumentImages.mockRejectedValueOnce(rejection("LOW_QUALITY_IMAGE", "La imagen del documento es de baja calidad.", { canRetry: true, attemptsRemaining: 2 }))
+        await uploadWithSelfie()
+        await screen.findByText(/baja calidad/, { selector: "[data-slot=feedback-banner] *" })
+        expect(screen.queryByText("Esta foto salió borrosa. Tómala de nuevo.")).toBeNull()
+    })
+
+    it("la foto elegida se ve antes de enviarla, con «Tomar otra» que la reemplaza", async () => {
+        const { container } = render(<VerifyScreen reservationUuid="reservation" guestUuid="guest" basePath="/checkin/reservation" />)
+        await screen.findByText("Verifica tu Identidad")
+        fireEvent.change(container.querySelectorAll<HTMLInputElement>('input[type="file"]')[0], { target: { files: [light("front.jpg")] } })
+        expect(document.querySelector("[data-slot=photo-preview]")).toBeInTheDocument()
+        expect(screen.getByRole("button", { name: "Tomar otra" })).toBeInTheDocument()
+        fireEvent.change(container.querySelectorAll<HTMLInputElement>('input[type="file"]')[0], { target: { files: [light("front-2.jpg")] } })
+        expect(screen.getByText("front-2.jpg")).toBeInTheDocument()
+        expect(screen.queryByText("front.jpg")).toBeNull()
+    })
+
     it("en captura de documento el bloque verification no cierra el reintento", async () => {
         mocks.session.verification = { type: "document_capture", requiresBackImage: false }
         mocks.uploadDocumentImages.mockRejectedValue(Object.assign(new Error("No document"), {

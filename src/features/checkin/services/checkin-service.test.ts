@@ -1,65 +1,181 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { checkinService } from "./checkin-service"
-import { asCheckinError } from "../lib/checkin-error"
+import { checkinService, UPLOAD_RESPONSE_TIMEOUT_MS, UPLOAD_STALL_TIMEOUT_MS } from "./checkin-service"
+import { asCheckinError, UPLOAD_NETWORK_ERROR, UPLOAD_TIMEOUT, UPLOAD_TRANSPORT_MESSAGES } from "../lib/checkin-error"
 
 afterEach(() => vi.unstubAllGlobals())
 
+/**
+ * `XMLHttpRequest` falso: la subida usa XHR para medir el avance del envío
+ * (`UPLOAD_STALL_TIMEOUT_MS`). Cada prueba decide qué hace la red con `script`.
+ */
+class FakeXHR {
+    static script: (xhr: FakeXHR) => void = () => {}
+    static last: FakeXHR | null = null
+    upload: { onprogress: (() => void) | null; onload: (() => void) | null } = { onprogress: null, onload: null }
+    onload: (() => void) | null = null
+    onerror: (() => void) | null = null
+    onabort: (() => void) | null = null
+    status = 0
+    responseText = ""
+    rawHeaders = ""
+    method = ""
+    url = ""
+    body: unknown = null
+    requestHeaders: Record<string, string> = {}
+    aborted = false
+    open(method: string, url: string) { this.method = method; this.url = url }
+    setRequestHeader(name: string, value: string) { this.requestHeaders[name] = value }
+    getAllResponseHeaders() { return this.rawHeaders }
+    send(body: unknown) {
+        this.body = body
+        FakeXHR.last = this
+        queueMicrotask(() => FakeXHR.script(this))
+    }
+    abort() { this.aborted = true; this.onabort?.() }
+    /** Termina de enviar el cuerpo y responde. */
+    respond(status: number, text: string, rawHeaders = "") {
+        this.upload.onload?.()
+        this.status = status
+        this.responseText = text
+        this.rawHeaders = rawHeaders
+        this.onload?.()
+    }
+}
+
+function stubUpload(script: (xhr: FakeXHR) => void) {
+    FakeXHR.script = script
+    FakeXHR.last = null
+    vi.stubGlobal("XMLHttpRequest", FakeXHR)
+}
+const json = (body: unknown) => JSON.stringify(body)
+const upload = () => checkinService.uploadDocumentImages("reservation", "guest", new FormData())
+
 describe("checkinService.uploadDocumentImages", () => {
     it("preserva UNSUPPORTED_DOCUMENT_LAYOUT aunque el backend use error_type", async () => {
-        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
-            message: "The given data was invalid.",
-            error_type: "UNSUPPORTED_DOCUMENT_LAYOUT",
-        }), {
-            status: 422,
-            headers: { "Content-Type": "application/json" },
-        })))
-
-        const request = checkinService.uploadDocumentImages("reservation", "guest", new FormData())
-
-        await expect(request).rejects.toMatchObject({
-            status: 422,
-            errorType: "UNSUPPORTED_DOCUMENT_LAYOUT",
-        })
+        stubUpload((xhr) => xhr.respond(422, json({ message: "The given data was invalid.", error_type: "UNSUPPORTED_DOCUMENT_LAYOUT" })))
+        const request = upload()
+        await expect(request).rejects.toMatchObject({ status: 422, errorType: "UNSUPPORTED_DOCUMENT_LAYOUT" })
         await request.catch((raw) => {
             expect(asCheckinError(raw).errorType).toBe("UNSUPPORTED_DOCUMENT_LAYOUT")
         })
     })
 
     it("muestra el primer error de validación cuando Laravel omite message", async () => {
-        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
-            errors: { back_image: ["La foto del reverso es obligatoria."] },
-        }), {
-            status: 422,
-            headers: { "Content-Type": "application/json" },
-        })))
-
-        await expect(
-            checkinService.uploadDocumentImages("reservation", "guest", new FormData()),
-        ).rejects.toMatchObject({
-            status: 422,
-            message: "La foto del reverso es obligatoria.",
-        })
+        stubUpload((xhr) => xhr.respond(422, json({ errors: { back_image: ["La foto del reverso es obligatoria."] } })))
+        await expect(upload()).rejects.toMatchObject({ status: 422, message: "La foto del reverso es obligatoria." })
     })
 
     it("preserva el error OCR cuando un intermediario lo envuelve en data", async () => {
-        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
-            data: {
-                success: false,
-                errorType: "UNSUPPORTED_DOCUMENT_LAYOUT",
-                message: "Usa tu pasaporte.",
-            },
-        }), {
-            status: 422,
-            headers: { "Content-Type": "application/json" },
-        })))
+        stubUpload((xhr) => xhr.respond(422, json({ data: { success: false, errorType: "UNSUPPORTED_DOCUMENT_LAYOUT", message: "Usa tu pasaporte." } })))
+        await expect(upload()).rejects.toMatchObject({ status: 422, errorType: "UNSUPPORTED_DOCUMENT_LAYOUT", message: "Usa tu pasaporte." })
+    })
 
-        await expect(
-            checkinService.uploadDocumentImages("reservation", "guest", new FormData()),
-        ).rejects.toMatchObject({
-            status: 422,
-            errorType: "UNSUPPORTED_DOCUMENT_LAYOUT",
-            message: "Usa tu pasaporte.",
-        })
+    it("envía el multipart por POST al proxy, con X-Locale, y devuelve `data` de un 200", async () => {
+        stubUpload((xhr) => xhr.respond(200, json({ data: { success: true, extractedData: { firstName: "Ana" } } })))
+        const result = await upload()
+        expect(result).toMatchObject({ success: true, extractedData: { firstName: "Ana" } })
+        expect(FakeXHR.last).toMatchObject({ method: "POST", url: "/api/guest/checkin/reservation/secondary/guest/documents" })
+        expect(FakeXHR.last?.body).toBeInstanceOf(FormData)
+        expect(FakeXHR.last?.requestHeaders).toMatchObject({ "X-Locale": "es", Accept: "application/json" })
+        // Content-Type lo pone el navegador (boundary del multipart).
+        expect(Object.keys(FakeXHR.last?.requestHeaders ?? {}).map((k) => k.toLowerCase())).not.toContain("content-type")
+    })
+
+    it("lee las cabeceras de la respuesta (Retry-After de un 429)", async () => {
+        stubUpload((xhr) => xhr.respond(429, json({ message: "Espera." }), "content-type: application/json\r\nretry-after: 30\r\n"))
+        await expect(upload()).rejects.toMatchObject({ status: 429, retryAfter: 30 })
+    })
+})
+
+describe("checkinService.uploadDocumentImages — subida sin respuesta (nota backend 2026-12-01, P0-1)", () => {
+    afterEach(() => vi.useRealTimers())
+
+    it("un corte de red no deja el texto del navegador («Load failed»): código propio y mensaje en español", async () => {
+        stubUpload((xhr) => xhr.onerror?.())
+        const error = await upload().catch((e) => e)
+        expect(error).toMatchObject({ code: UPLOAD_NETWORK_ERROR, message: UPLOAD_TRANSPORT_MESSAGES[UPLOAD_NETWORK_ERROR] })
+        expect(error.status).toBeUndefined()
+    })
+
+    it(`si el envío no avanza en ${UPLOAD_STALL_TIMEOUT_MS / 1000} s se corta (UPLOAD_TIMEOUT), no antes`, async () => {
+        vi.useFakeTimers()
+        stubUpload((xhr) => xhr.upload.onprogress?.())
+        let settled: unknown = "pending"
+        const request = upload().catch((e) => { settled = e })
+        await vi.advanceTimersByTimeAsync(UPLOAD_STALL_TIMEOUT_MS - 1)
+        expect(settled).toBe("pending")
+        await vi.advanceTimersByTimeAsync(1)
+        await request
+        expect(FakeXHR.last?.aborted).toBe(true)
+        expect(settled).toMatchObject({ code: UPLOAD_TIMEOUT, message: UPLOAD_TRANSPORT_MESSAGES[UPLOAD_TIMEOUT] })
+        expect(UPLOAD_STALL_TIMEOUT_MS).toBe(30_000)
+    })
+
+    it("una red lenta que sigue avanzando no se corta aunque tarde minutos", async () => {
+        vi.useFakeTimers()
+        stubUpload(() => {})
+        const request = upload()
+        await vi.advanceTimersByTimeAsync(0)
+        const xhr = FakeXHR.last!
+        for (let i = 0; i < 10; i++) {
+            xhr.upload.onprogress?.()
+            await vi.advanceTimersByTimeAsync(UPLOAD_STALL_TIMEOUT_MS - 1_000)
+        }
+        expect(xhr.aborted).toBe(false)
+        xhr.respond(200, json({ success: true }))
+        await expect(request).resolves.toMatchObject({ success: true })
+    })
+
+    it("con las fotos ya enviadas, espera la respuesta más que la función de Vercel (300 s) y no antes corta", async () => {
+        vi.useFakeTimers()
+        stubUpload(() => {})
+        const request = upload()
+        await vi.advanceTimersByTimeAsync(0)
+        const xhr = FakeXHR.last!
+        xhr.upload.onload?.()
+        // El OCR puede tardar: pasado el límite de Vercel sigue esperando (Vercel responde primero).
+        await vi.advanceTimersByTimeAsync(300_000)
+        expect(xhr.aborted).toBe(false)
+        xhr.respond(200, json({ success: true }))
+        await expect(request).resolves.toMatchObject({ success: true })
+        expect(vi.getTimerCount()).toBe(0)
+        expect(UPLOAD_RESPONSE_TIMEOUT_MS).toBeGreaterThan(300_000)
+    })
+
+    it("si la conexión murió después de enviar, corta a los UPLOAD_RESPONSE_TIMEOUT_MS con UPLOAD_TIMEOUT", async () => {
+        vi.useFakeTimers()
+        stubUpload((xhr) => xhr.upload.onload?.())
+        let settled: unknown = "pending"
+        const request = upload().catch((e) => { settled = e })
+        await vi.advanceTimersByTimeAsync(UPLOAD_RESPONSE_TIMEOUT_MS - 1)
+        expect(settled).toBe("pending")
+        await vi.advanceTimersByTimeAsync(1)
+        await request
+        expect(settled).toMatchObject({ code: UPLOAD_TIMEOUT })
+    })
+
+    it("un 504 de Vercel sin JSON (FUNCTION_INVOCATION_TIMEOUT) es un fallo de conexión, con su status", async () => {
+        stubUpload((xhr) => xhr.respond(504, "An error occurred with your deployment\n\nFUNCTION_INVOCATION_TIMEOUT"))
+        await expect(upload()).rejects.toMatchObject({ status: 504, code: UPLOAD_NETWORK_ERROR })
+    })
+
+    it("un 5xx del backend con JSON conserva su errorType y su mensaje", async () => {
+        stubUpload((xhr) => xhr.respond(503, json({ errorType: "SERVICE_UNAVAILABLE", message: "Servicio no disponible." })))
+        const error = await upload().catch((e) => e)
+        expect(error).toMatchObject({ status: 503, errorType: "SERVICE_UNAVAILABLE", message: "Servicio no disponible." })
+        expect(error.code).toBeUndefined()
+    })
+
+    it("el 413 del borde (sin JSON) sigue siendo un 413, no un fallo de conexión", async () => {
+        stubUpload((xhr) => xhr.respond(413, "Request Entity Too Large"))
+        const error = await upload().catch((e) => e)
+        expect(error.status).toBe(413)
+        expect(error.code).toBeUndefined()
+    })
+
+    it("un 2xx que no es JSON no revienta con el texto del navegador", async () => {
+        stubUpload((xhr) => xhr.respond(200, "<html>oops</html>"))
+        await expect(upload()).rejects.toMatchObject({ code: UPLOAD_NETWORK_ERROR, status: 200 })
     })
 })
 

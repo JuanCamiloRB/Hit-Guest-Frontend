@@ -106,6 +106,30 @@ export interface CheckinApiError extends Error {
 }
 
 /**
+ * La subida de fotos no obtuvo respuesta del backend (nota de backend
+ * 2026-12-01, P0-1): se cortó la red, el envío se detuvo o no hubo respuesta, o Vercel
+ * respondió por su cuenta un 5xx sin JSON (502/504). Son códigos del front, no
+ * del backend: no traen `errorType` ni un mensaje que mostrar. El huésped
+ * conserva sus fotos y puede volver a enviarlas.
+ */
+export const UPLOAD_TIMEOUT = "UPLOAD_TIMEOUT"
+export const UPLOAD_NETWORK_ERROR = "UPLOAD_NETWORK_ERROR"
+
+export const UPLOAD_TRANSPORT_MESSAGES = {
+    [UPLOAD_TIMEOUT]: "El envío de tus fotos no obtuvo respuesta. Revisa tu conexión e inténtalo de nuevo: tus fotos se conservan.",
+    [UPLOAD_NETWORK_ERROR]: "No pudimos enviar tus fotos por un problema de conexión. Revisa tu internet e inténtalo de nuevo: tus fotos se conservan.",
+} as const
+
+export type UploadTransportCode = keyof typeof UPLOAD_TRANSPORT_MESSAGES
+
+export function uploadTransportError(code: UploadTransportCode, status?: number): CheckinApiError {
+    const error = new Error(UPLOAD_TRANSPORT_MESSAGES[code]) as CheckinApiError
+    error.code = code
+    if (status !== undefined) error.status = status
+    return error
+}
+
+/**
  * Reinterpreta un valor atrapado como error del portal.
  *
  * Siempre devuelve algo utilizable: en un `catch` puede llegar cualquier cosa

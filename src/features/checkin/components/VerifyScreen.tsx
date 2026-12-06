@@ -24,9 +24,14 @@ import { ReassuranceTicker } from "@/features/checkin/components/ReassuranceTick
 import { DIDIT_WAIT_SCRIPT } from "@/features/checkin/lib/reassurance"
 import { CatalogService } from "@/features/auth/services/catalog-service"
 import type { OCRResult, IdentifySessionData } from "@/features/checkin/types/checkin"
-import { describeUndetectedSides, readFailedSides } from "@/features/checkin/lib/document-capture"
+import { describeUndetectedSides, readFailedSides, type DocumentSide } from "@/features/checkin/lib/document-capture"
 import { buildCompletedCheckinHref } from "@/features/checkin/lib/success-entry"
-import { asCheckinError } from "@/features/checkin/lib/checkin-error"
+import {
+    asCheckinError,
+    UPLOAD_NETWORK_ERROR,
+    UPLOAD_TIMEOUT,
+    UPLOAD_TRANSPORT_MESSAGES,
+} from "@/features/checkin/lib/checkin-error"
 import { diditCompletionAction } from "@/features/checkin/lib/didit-completion"
 import type { VerificationResult } from "@didit-protocol/sdk-web"
 import { guestFormDraftKey } from "@/features/checkin/lib/guest-form-draft"
@@ -41,6 +46,8 @@ import { FeedbackBanner } from "@/components/ui/feedback-banner"
 import { Surface } from "@/components/ui/card"
 import { LoadingState, Spinner } from "@/components/ui/loading-state"
 import { IconBadge } from "@/components/ui/icon-badge"
+import { PhotoPreview } from "@/components/ui/photo-preview"
+import { FieldHint } from "@/components/ui/form"
 
 interface VerifyScreenProps {
     reservationUuid: string
@@ -84,7 +91,12 @@ const KYC_RESTART_MESSAGE =
     "No pudimos abrir la validación de tu documento. Intenta de nuevo — no necesitas repetir el reconocimiento facial."
 
 /** How the guest can recover from a document/selfie verification error. */
-type RetryScope = "selfie" | "documents" | "all" | "none"
+/**
+ * - `sides`: solo la foto del documento señalada (`failedFields`); la otra cara
+ *   y la selfie se conservan (foto borrosa, nota de backend 2026-12-01).
+ * - `documents`: las fotos del documento (las señaladas o, sin señal, las dos) y la selfie.
+ */
+type RetryScope = "selfie" | "documents" | "sides" | "all" | "none"
 
 /**
  * OCR / face-comparison errorType → recovery UX. `retry` decides which files we
@@ -103,6 +115,9 @@ const DOC_ERROR_UI: Record<string, { retry: RetryScope; message: string }> = {
     FACE_MISMATCH:              { retry: "selfie",    message: "Tu selfie no coincide con el documento. Tómate otra de frente, con buena luz y sin gafas ni gorra." },
     NO_FACE_DETECTED:           { retry: "selfie",    message: "No detectamos un rostro. Asegúrate de tener buena iluminación y que tu cara esté centrada." },
     SERVICE_UNAVAILABLE:        { retry: "all",       message: "Servicio no disponible. Intenta de nuevo en un momento." },
+    // Códigos del front: la subida no obtuvo respuesta (red, tiempo, 5xx de Vercel).
+    [UPLOAD_TIMEOUT]:           { retry: "all",       message: UPLOAD_TRANSPORT_MESSAGES[UPLOAD_TIMEOUT] },
+    [UPLOAD_NETWORK_ERROR]:     { retry: "all",       message: UPLOAD_TRANSPORT_MESSAGES[UPLOAD_NETWORK_ERROR] },
     CRITICAL_FIELD_ERROR:       { retry: "documents", message: "No pudimos leer el documento. Toma una foto más clara." },
     LOW_QUALITY_IMAGE:          { retry: "documents", message: "La imagen del documento es de baja calidad. Toma una foto más clara." },
     DOCUMENT_NUMBER_UNREADABLE: { retry: "documents", message: "No pudimos leer el número del documento. Toma una foto más clara." },
@@ -113,6 +128,9 @@ const DOC_ERROR_UI: Record<string, { retry: RetryScope; message: string }> = {
     // Contrato 2026-09-27 (captura sin verificación). El mensaje real se compone
     // con el lado señalado en `failedFields`; este es el respaldo.
     DOCUMENT_NOT_DETECTED:      { retry: "documents", message: "No detectamos un documento en la foto. Toma otra con el documento completo y bien iluminado." },
+    // Nota de backend 2026-12-01: se rechaza ANTES de leerla y no gasta intento.
+    // El `message` del backend ya dice qué foto repetir; este es el respaldo.
+    DOCUMENT_IMAGE_BLURRY:      { retry: "sides",     message: "La foto de tu documento se ve borrosa. Tómala de nuevo con buena luz, con el documento apoyado en una superficie y el teléfono quieto. Este intento no cuenta." },
     // Contrato 2026-10-03: el tope de intentos también rige la subida OCR. El
     // backend manda el mismo mensaje que /identify; este es el respaldo.
     VERIFICATION_ATTEMPTS_EXHAUSTED: { retry: "none", message: "Ya usaste todos los intentos de verificación. Contacta al anfitrión para continuar." },
@@ -162,6 +180,9 @@ export function VerifyScreen({
     const [captureStep, setCaptureStep] = useState<"documents" | "selfie">("documents")
     // errorType from the last failed upload — drives the retry affordance.
     const [docErrorType, setDocErrorType] = useState<string | null>(null)
+    /** Lados que el último rechazo señaló (`failedFields`): su recuadro dice por qué repetirlos. */
+    const [retakeSides, setRetakeSides] = useState<DocumentSide[]>([])
+    const blurrySide = (side: DocumentSide) => docErrorType === "DOCUMENT_IMAGE_BLURRY" && retakeSides.includes(side)
     const [ocrResult, setOcrResult] = useState<OCRResult | null>(null)
     // Stores the active Didit session step for copy/UX purposes
     const [diditStep, setDiditStep] = useState<"biometric" | "kyc">("biometric")
@@ -679,6 +700,7 @@ export function VerifyScreen({
         const ui = errorType ? DOC_ERROR_UI[errorType] : undefined
         // Contrato 2026-09-27: `failedFields` señala el LADO sin documento.
         const failedSides = readFailedSides(e.failedFields)
+        setRetakeSides(failedSides.length > 0 ? failedSides : ["front", "back"])
         // This new validation exists specifically to tell the guest to switch to
         // a passport. A generic backend 422 message must not erase that recovery.
         const baseMessage = errorType === "UNSUPPORTED_DOCUMENT_LAYOUT"
@@ -724,11 +746,12 @@ export function VerifyScreen({
         if (scope === "selfie" && !isCaptureMode) {
             setSelfieFile(null)
             setCaptureStep("selfie")
-        } else if (scope === "documents") {
+        } else if (scope === "documents" || scope === "sides") {
             // Solo el lado señalado; sin señal (contrato OCR), los dos.
             if (failedSides.length === 0 || failedSides.includes("front")) setFrontFile(null)
             if (failedSides.length === 0 || failedSides.includes("back")) setBackFile(null)
-            setSelfieFile(null)
+            // Una foto borrosa no invalida la selfie: se conserva para no repetirla.
+            if (scope === "documents") setSelfieFile(null)
             setCaptureStep("documents")
         } else {
             // "all" (e.g. SERVICE_UNAVAILABLE) — keep every file, let them resubmit.
@@ -773,7 +796,8 @@ export function VerifyScreen({
         setQualityRejections(undefined)
         setVerificationState("verifying")
         try {
-            // Las fotos se recomprimen acá: el proxy corta la petición en 4 MB y
+            // Las fotos se recomprimen acá: el proxy corta la petición cerca de 4 MB
+            // (tope propio: 3,5 MB) y
             // tres fotos de teléfono lo superan sin que ningún log lo registre
             // (ver `src/lib/image-upload.ts`). Las originales se conservan en
             // memoria por si hay que reintentar.
@@ -783,8 +807,21 @@ export function VerifyScreen({
                 !isCaptureMode && selfieFile ? prepareImageForUpload(selfieFile) : null,
             ])
             if (exceedsProxyLimit([front, back, selfie])) {
+                // El navegador no pudo reducirlas (formato que no decodifica, foto
+                // enorme): nada sale hacia el backend. Antes solo había un toast que
+                // se iba y el huésped no sabía qué hacer; el aviso queda a la vista.
+                setDocErrorType(null)
+                setQualityRejections(undefined)
+                setFailureMessage(PHOTOS_TOO_LARGE_MESSAGE)
                 setVerificationState("idle")
-                setCaptureStep("documents")
+                // Si los documentos solos caben, la que sobra es la selfie: se
+                // vuelve a ese paso sin ella, para que el huésped no reenvíe la misma.
+                if (selfie && !exceedsProxyLimit([front, back])) {
+                    setSelfieFile(null)
+                    setCaptureStep("selfie")
+                } else {
+                    setCaptureStep("documents")
+                }
                 toast.error(PHOTOS_TOO_LARGE_MESSAGE)
                 return
             }
@@ -1295,13 +1332,7 @@ export function VerifyScreen({
                                     Foto Frontal<span className="text-danger ml-0.5">*</span>
                                 </Label>
                                 {frontFile ? (
-                                    <FeedbackBanner
-                                    tone="success"
-                                    density="compact"
-                                    action={<Button type="button" variant="ghost-destructive" size="sm" onClick={() => setFrontFile(null)}>Quitar</Button>}
-                                >
-                                    <span className="block max-w-45 truncate">{frontFile.name}</span>
-                                </FeedbackBanner>
+                                    <PhotoPreview file={frontFile} alt="Foto del frente del documento" capture="environment" onReplace={setFrontFile} />
                                 ) : (
                                     <Label variant="plain" className="w-full h-32 border-2 border-dashed border-rule rounded-xl flex flex-col items-center justify-center gap-2 hover:border-primary/50 hover:bg-primary/5 transition-all text-ink-3 cursor-pointer group">
                                         <IconBadge icon={Camera} interactive />
@@ -1315,6 +1346,7 @@ export function VerifyScreen({
                                         />
                                     </Label>
                                 )}
+                                {!frontFile && blurrySide("front") && <FieldHint compact invalid>Esta foto salió borrosa. Tómala de nuevo.</FieldHint>}
                             </div>
 
                             {/* Back photo — hidden for single-sided documents (passport, etc.) */}
@@ -1324,13 +1356,7 @@ export function VerifyScreen({
                                         Foto Reverso<span className="text-danger ml-0.5">*</span>
                                     </Label>
                                     {backFile ? (
-                                        <FeedbackBanner
-                                    tone="success"
-                                    density="compact"
-                                    action={<Button type="button" variant="ghost-destructive" size="sm" onClick={() => setBackFile(null)}>Quitar</Button>}
-                                >
-                                    <span className="block max-w-45 truncate">{backFile.name}</span>
-                                </FeedbackBanner>
+                                        <PhotoPreview file={backFile} alt="Foto del reverso del documento" capture="environment" onReplace={setBackFile} />
                                     ) : (
                                         <Label variant="plain" className="w-full h-32 border-2 border-dashed border-rule rounded-xl flex flex-col items-center justify-center gap-2 hover:border-primary/50 hover:bg-primary/5 transition-all text-ink-3 cursor-pointer group">
                                             <IconBadge icon={Upload} interactive />
@@ -1344,6 +1370,7 @@ export function VerifyScreen({
                                             />
                                         </Label>
                                     )}
+                                    {!backFile && blurrySide("back") && <FieldHint compact invalid>Esta foto salió borrosa. Tómala de nuevo.</FieldHint>}
                                 </div>
                             ) : (
                                 <Note className="text-center">
@@ -1371,13 +1398,7 @@ export function VerifyScreen({
                             </p>
 
                             {selfieFile ? (
-                                <FeedbackBanner
-                                    tone="success"
-                                    density="compact"
-                                    action={<Button type="button" variant="ghost-destructive" size="sm" onClick={() => setSelfieFile(null)}>Quitar</Button>}
-                                >
-                                    <span className="block max-w-45 truncate">{selfieFile.name}</span>
-                                </FeedbackBanner>
+                                <PhotoPreview file={selfieFile} alt="Tu selfie" capture="user" onReplace={setSelfieFile} />
                             ) : (
                                 <Label variant="plain" className="w-full h-32 border-2 border-dashed border-rule rounded-xl flex flex-col items-center justify-center gap-2 hover:border-primary/50 hover:bg-primary/5 transition-all text-ink-3 cursor-pointer group">
                                     <IconBadge icon={Camera} interactive />

@@ -2592,6 +2592,80 @@ endpoint de fotos sigue sin verificarse en vivo.
 - `failureReason` `document_expired` (vencido del OCR, antes
   `document_not_approved`) ya tiene texto en `FAILURE_COPY`; antes caía al genérico.
 
+### ⚠️ Contrato 2026-12-01: foto borrosa rechazada antes del OCR (`DOCUMENT_IMAGE_BLURRY`) (front IMPLEMENTADO 2026-12-07, sin commit; NO verificado contra el backend)
+
+*(Plan backend `20261201_foto-borrosa-antes-del-ocr.md`.)* La subida de
+documentos responde 422 `errorType: "DOCUMENT_IMAGE_BLURRY"` con `failedFields:
+[{field: "front_image" | "back_image", reason: "BLURRY"}]`. El `message` ya
+viene traducido y dice qué foto repetir. **No gasta intento**:
+`attemptsRemaining` no baja y `qualityRejections` no sube (no dispara la
+sugerencia del pasaporte). Tras dos rechazos seguidos el backend lee la tercera
+igual, y esa sí cuenta. El reverso del pasaporte nunca se revisa. El backend
+mide la foto reducida a 400 px; nuestra compresión a 1800 px está por encima
+del mínimo de 800.
+
+- ❌ Antes del front, el `errorType` desconocido caía en «all»: conservaba la
+  foto borrosa y la reenviaba. A la tercera, el huésped perdía el intento que
+  el backend le quería cuidar.
+- Front: `DOC_ERROR_UI.DOCUMENT_IMAGE_BLURRY` con alcance `sides` (quita SOLO la
+  cara señalada; conserva la otra y la selfie). `readFailedSides` acepta
+  `front_image`/`back_image` además de `front`/`back`. Sin `failedFields`
+  reconocibles, se quitan las dos. El recuadro de la cara a repetir dice «Esta
+  foto salió borrosa. Tómala de nuevo.».
+- «Reabrir la cámara» no se puede sin un toque del huésped (el navegador lo
+  exige): se deja el recuadro listo y marcado. La vista previa
+  (`ui/photo-preview.tsx`) tiene «Tomar otra», que sí abre la cámara con el
+  toque.
+- Panel del PM: `countsAsAttempt: false` ya se muestra («No contó como
+  intento.»). No hay nada que cambiar.
+
+### ⚠️ Contrato 2026-12-03: `PUT /reservations/{uuid}` dice si salió el link al email nuevo (front IMPLEMENTADO 2026-12-07, sin commit; NO verificado por curl)
+
+*(Plan backend `20261203_put-reserva-devuelve-envio-link.md`, sin migraciones.)*
+La respuesta trae `checkinLinkSentTo` y `checkinLinkSkipReason` **al lado de
+`data`**, siempre presentes (aunque en `null`). Por eso
+`reservationsService.update` pide `unwrapData: false`: el desenvolvido por
+omisión los descartaba. Devuelve `{reservation, checkinLink}`.
+
+- `checkinLinkSentTo` = el link quedó en cola, solo por correo y sin costo.
+  Los dos en `null` = el PUT no tocó el link (no cambió el email, no venía o
+  se borró): no se dice nada.
+- Motivos: `CHECKIN_NOT_ALLOWED`, `CHECKIN_COMPLETED`, `STAY_ENDED`,
+  `PROPERTY_INACTIVE`, `LISTING_INACTIVE`, `LINK_DELIVERY_NOT_CONFIGURED`,
+  `SCHEDULED`. Los textos están en `lib/save-checkin-link.ts`. Un motivo
+  desconocido cae al genérico, nunca al código crudo. `SCHEDULED` no trae los
+  días: no se inventa el número.
+- ❌ No usar `data.extra.checkinLinkSentTo` para este aviso: lo escribe el
+  envío en segundo plano y en la respuesta del PUT puede ser la dirección
+  anterior.
+- En pantalla (`ReservationDialog`): «sent» o `SCHEDULED` = aviso de éxito con
+  la línea; un motivo de «no se envió» = advertencia de 8 s (la reserva sí se
+  guardó). El texto del interruptor en edición decía «Guardar cambios no
+  vuelve a enviar el link», que ya es falso: ahora explica que al agregar o
+  corregir el email se envía por correo.
+
+### Observado 2026-12-02: identidad de Textract en `pending` = esperando al huésped (front ajustado; backend PREGUNTADO)
+
+✅ Leído en vivo (reserva 01a22806, solo GET): `automation-status` devuelve la
+identidad `textract` en `pending` desde el 29 nov 10:58 (registro 107,
+`billable: true`, sin `lastError`), un minuto después del link (10:57). Mientras
+tanto `GET /guests` dice `verification.status: "not_started"`, `startedAt: null`,
+y la reserva está «Abandonada». El backend crea el registro cuando el huésped
+llega al paso de verificación, antes de subir nada. Textract es síncrono (el 200
+ya es la aprobación), así que ese `pending` solo puede ser «esperando al huésped».
+
+Front (`useAutomationStatus` / `AutomationStatusList`): «Actualizando…» ya no lo
+enciende el sondeo de fondo, solo «Refrescar», y el sondeo se espacia si nada
+cambia: 10 → 20 → 40 → 60 s (`nextPollDelay`), con un error también. Cualquier
+acción del PM vuelve a 10 s. Verificado en navegador contra esa reserva: consultas
+a los 2, 12, 33 y 73 s. Antes un panel abierto consultaba cada 10 s durante días,
+y varias pestañas llegaban al 429.
+
+❌ No se deduce «esperando al huésped» cruzando `/guests` en el front: sería una
+máquina de estados paralela. Pedido al backend: no crear el registro (ni marcarlo
+cobrable) hasta la subida, o darle un estado propio, y cerrarlo al expirar o al
+abandonarse la reserva.
+
 ## 2d. Verificado ≠ check-in completado (columna CHECK-IN de la lista)
 
 ✅ **Son dos ejes distintos del contrato, y confundirlos ya costó un bug**
@@ -2887,6 +2961,36 @@ curl -s -o /dev/null -w "%{http_code}\n" -X POST \
 - ⚠️ Sin verificar: que Textract/Rekognition acepten igual una foto de 1800 px
   (debería: AnalyzeID trabaja bien desde ~1000 px). Si sube el rechazo por
   `LOW_QUALITY_IMAGE` tras el deploy, subir `UPLOAD_IMAGE_MAX_DIMENSION`.
+- **Nota de backend 2026-12-01 (C6/P0-1, «fotos que nunca llegan»):** pedía
+  justo lo de arriba (ya estaba desde f0129dd). Su dato «el backend nunca
+  recibió más de 4,00 MB» coincide con nuestro tope, así que no prueba un 413.
+  El paso 1 (logs de Vercel del 29 nov) no se puede hacer: los logs duran
+  aproximadamente 1 h y `app.hitguest.com` sigue en quantixdsoftware. Lo que
+  se cerró en el front (2026-12-02):
+  - el tope baja a **3,5 MB** (`PROXY_REQUEST_BODY_LIMIT_LABEL` en los
+    mensajes);
+  - `createImageBitmap(file, {imageOrientation: "from-image"})` como segundo
+    intento si `<img>` no decodifica;
+  - si aun así no se reducen, el aviso «pesan demasiado» queda en pantalla
+    (antes era solo un toast);
+  - la subida va por `XMLHttpRequest`: se corta si el envío no avanza en 30 s
+    (`UPLOAD_STALL_TIMEOUT_MS`; el backend no recibió nada, así que reintentar
+    es seguro). Una vez enviadas las fotos, la espera de la respuesta tiene un
+    tope de 330 s (`UPLOAD_RESPONSE_TIMEOUT_MS`), mayor que los 300 s por
+    defecto de la función de Vercel: Vercel corta primero con un 504.
+    ❌ Un reloj total de 120 s (primera versión) se descartó en la revisión:
+    cortaba a las redes lentas y dejaba reintentar con un OCR todavía en
+    curso (doble cobro). Medido en Chrome: «enviado» para el navegador es
+    «entregado a la red» (el avance saltó de 48 KB a 900 KB), por eso hace
+    falta el tope de la respuesta;
+  - un corte de red, el tiempo vencido o un 5xx **sin JSON** (502/504 de
+    Vercel) pasan a `UPLOAD_NETWORK_ERROR` / `UPLOAD_TIMEOUT` con un mensaje
+    en español, y se pueden reintentar con las mismas fotos. Antes llegaba
+    «Load failed» en inglés o «Error en la solicitud».
+
+  Un 5xx del backend trae JSON y conserva su `errorType`; el 413 sigue en su
+  propia rama. ❌ Se descarta subir directo al backend sin pasar por el proxy:
+  el proxy pone `APP_API_TOKEN`, que no puede llegar al navegador.
 
 ### `documents[]` del portal = documentos de la PROPIEDAD, no de la reserva (2026-10-14)
 

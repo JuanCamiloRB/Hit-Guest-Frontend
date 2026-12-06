@@ -7,7 +7,7 @@ import {
 } from "../types"
 import { apiClient, handleSessionExpired } from "@/lib/api-client"
 import { API_BASE } from "@/lib/config"
-import { PROXY_REQUEST_BODY_LIMIT_BYTES, prepareImageForUpload, splitIntoRequestBatches } from "@/lib/image-upload"
+import { PROXY_REQUEST_BODY_LIMIT_BYTES, PROXY_REQUEST_BODY_LIMIT_LABEL, prepareImageForUpload, splitIntoRequestBatches } from "@/lib/image-upload"
 import { useAuthStore } from "@/lib/store/auth-store"
 import { ApiError } from "@/types/api"
 
@@ -186,7 +186,7 @@ class PropertiesService {
      * session token like every other account-scoped call.
      */
     async uploadImages(uuid: string, files: File[]): Promise<PropertyApiResponse> {
-        // El proxy corta cada petición en 4 MB (`src/lib/image-upload.ts`):
+        // El proxy corta cada petición cerca de 4 MB (`src/lib/image-upload.ts`):
         // diez fotos de 3 MB en un solo multipart recibían un 413 del borde de
         // Vercel sin pasar por el backend. Se recomprimen para la galería y se
         // mandan en lotes que quepan; cada respuesta trae la galería completa,
@@ -197,7 +197,7 @@ class PropertiesService {
         const tooLarge = prepared.filter((file) => file.size > PROXY_REQUEST_BODY_LIMIT_BYTES)
         if (tooLarge.length > 0) {
             throw new ApiError(413, {
-                message: `No se pudo reducir ${tooLarge.map((f) => f.name).join(", ")} por debajo de 4 MB. Usa una foto más liviana.`,
+                message: `No se pudo reducir ${tooLarge.map((f) => f.name).join(", ")} por debajo de ${PROXY_REQUEST_BODY_LIMIT_LABEL}. Usa una foto más liviana.`,
             })
         }
 

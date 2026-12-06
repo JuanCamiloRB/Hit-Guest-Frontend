@@ -7,6 +7,14 @@ describe("readFailedSides", () => {
         expect(readFailedSides([{ field: "front", reason: "NOT_FOUND" }])).toEqual(["front"])
     })
 
+    it("lee también el nombre del campo del multipart (foto borrosa, nota 2026-12-01)", () => {
+        expect(readFailedSides([{ field: "front_image", reason: "BLURRY" }])).toEqual(["front"])
+        expect(readFailedSides([{ field: "back_image", reason: "BLURRY" }])).toEqual(["back"])
+        expect(readFailedSides([{ field: "front_image", reason: "BLURRY" }, { field: "back_image", reason: "BLURRY" }])).toEqual(["front", "back"])
+        expect(readFailedSides([{ field: "front", reason: null }, { field: "front_image", reason: "BLURRY" }])).toEqual(["front"])
+        expect(readFailedSides([{ field: "selfie_image", reason: "BLURRY" }])).toEqual([])
+    })
+
     it("ignora los campos que no son un lado y no duplica", () => {
         expect(readFailedSides([{ field: "identificationNumber", reason: "UNCLEAR" }])).toEqual([])
         expect(readFailedSides(undefined)).toEqual([])

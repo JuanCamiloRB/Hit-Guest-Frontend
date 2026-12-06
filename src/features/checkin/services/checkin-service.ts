@@ -33,10 +33,119 @@ import { getVerificationToken, touchVerificationToken } from "../lib/verificatio
 import { normalizeVerificationResult } from "../lib/verification-result"
 import { assertRenderablePortal } from "../lib/portal-payload"
 import { selectReservationDocuments, type ContractDocumentResolution } from "../lib/reservation-documents"
-import { normalizeFailedFields, readUploadVerification, type CheckinApiError } from "../lib/checkin-error"
+import {
+    normalizeFailedFields,
+    readUploadVerification,
+    uploadTransportError,
+    UPLOAD_NETWORK_ERROR,
+    UPLOAD_TIMEOUT,
+    type CheckinApiError,
+} from "../lib/checkin-error"
 
 const USE_MOCK = false;
 const POLLING_REQUEST_TIMEOUT_MS = 20_000
+/**
+ * Subida de fotos detenida (nota de backend 2026-12-01, P0-1): si durante este
+ * tiempo no sale ni un byte más, se corta. Sin esto, una red móvil que se
+ * cuelga dejaba al huésped en «Analizando documento…» indefinidamente.
+ *
+ * Se mide SOLO mientras las fotos se envían: mientras el cuerpo no terminó de
+ * salir, el backend no recibió la petición y reintentar no puede duplicar una
+ * verificación cobrable. Un reloj total (120 s, primera versión) cortaba a una
+ * red lenta que sí avanzaba y podía dejar el reintento en paralelo con un OCR
+ * todavía en curso.
+ */
+export const UPLOAD_STALL_TIMEOUT_MS = 30_000
+
+/**
+ * Espera de la respuesta, una vez enviadas las fotos. «Enviadas» para el
+ * navegador es «entregadas a la red», no «recibidas por el servidor» (medido en
+ * Chrome 2026-12-02: con la red limitada, el avance saltó de 48 KB a 900 KB en
+ * un evento). Si la conexión muere después, sin este tope el huésped volvía a
+ * quedar en «Analizando…» indefinidamente.
+ *
+ * Es MAYOR que el límite de la función de Vercel (300 s por defecto; el proxy
+ * no fija `maxDuration`): normalmente Vercel corta primero con un 504, así que
+ * este tope solo actúa cuando la conexión murió, y nunca deja al huésped
+ * reintentar mientras el backend todavía puede estar leyendo el documento.
+ */
+export const UPLOAD_RESPONSE_TIMEOUT_MS = 330_000
+
+interface MultipartResponse {
+    status: number
+    /** `null` si el cuerpo no es JSON (p. ej. el texto de un 502/504 de Vercel). */
+    json: unknown
+    headers: Headers
+}
+
+function readResponseHeaders(raw: string): Headers {
+    const headers = new Headers()
+    for (const line of raw.trim().split(/[\r\n]+/)) {
+        const at = line.indexOf(":")
+        if (at > 0) {
+            try { headers.append(line.slice(0, at).trim(), line.slice(at + 1).trim()) } catch { /* cabecera inválida: se ignora */ }
+        }
+    }
+    return headers
+}
+
+function parseJsonOrNull(text: string): unknown {
+    try {
+        return text ? JSON.parse(text) : null
+    } catch {
+        return null
+    }
+}
+
+/**
+ * POST multipart con `XMLHttpRequest`, porque `fetch` no informa el avance de
+ * la subida y sin eso no se distingue «la red se detuvo» de «el backend está
+ * leyendo el documento» (ver `UPLOAD_STALL_TIMEOUT_MS` y `UPLOAD_RESPONSE_TIMEOUT_MS`). Sin respuesta, rechaza
+ * con un código propio y mensaje en español: el texto del navegador («Failed
+ * to fetch», «Load failed») llegaba tal cual, en inglés, al huésped.
+ */
+function postMultipart(url: string, body: FormData, headers: Record<string, string>): Promise<MultipartResponse> {
+    return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest()
+        let timedOut = false
+        let timer: ReturnType<typeof setTimeout> | null = null
+        const disarm = () => {
+            if (timer) clearTimeout(timer)
+            timer = null
+        }
+        const arm = (ms: number) => {
+            disarm()
+            timer = setTimeout(() => {
+                timedOut = true
+                xhr.abort()
+            }, ms)
+        }
+        const armStall = () => arm(UPLOAD_STALL_TIMEOUT_MS)
+        xhr.open("POST", url)
+        for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value)
+        xhr.upload.onprogress = armStall
+        // Cuerpo enviado: desde acá corre la espera de la respuesta.
+        xhr.upload.onload = () => arm(UPLOAD_RESPONSE_TIMEOUT_MS)
+        xhr.onload = () => {
+            disarm()
+            resolve({
+                status: xhr.status,
+                json: parseJsonOrNull(xhr.responseText),
+                headers: readResponseHeaders(xhr.getAllResponseHeaders()),
+            })
+        }
+        xhr.onerror = () => {
+            disarm()
+            reject(uploadTransportError(UPLOAD_NETWORK_ERROR))
+        }
+        xhr.onabort = () => {
+            disarm()
+            reject(uploadTransportError(timedOut ? UPLOAD_TIMEOUT : UPLOAD_NETWORK_ERROR))
+        }
+        armStall()
+        xhr.send(body)
+    })
+}
 
 /**
  * Business staleness is decided by the backend (`isStale`), but a single HTTP
@@ -483,18 +592,30 @@ export class CheckinService {
             "Accept-Language": "es",
             "X-Locale": "es",
         }
-        const uploadRes = await fetch(
+        const res = await postMultipart(
             `${API_BASE}/checkin/${reservationUuid}/secondary/${guestUuid}/documents`,
-            { method: "POST", headers: uploadHeaders, body: payload }
+            payload,
+            uploadHeaders,
         )
-        if (!uploadRes.ok) {
-            const err = await uploadRes.json().catch(() => ({}))
+        const ok = res.status >= 200 && res.status < 300
+        if (!ok) {
+            // Un 5xx sin JSON no lo escribió el backend (que siempre responde
+            // JSON) sino Vercel (502/504, p. ej. FUNCTION_INVOCATION_TIMEOUT).
+            // El 413 del borde sigue su propia rama en la pantalla.
+            if (res.json === null && res.status >= 500) {
+                throw uploadTransportError(UPLOAD_NETWORK_ERROR, res.status)
+            }
             // Preserve the backend's localized message + structured OCR failure detail
             // so the UI can show exactly why verification failed.
-            throw this.buildHttpError(uploadRes.status, err, uploadRes.headers)
+            throw this.buildHttpError(res.status, res.json ?? {}, res.headers)
         }
-        const uploadJson = await uploadRes.json()
-        return uploadJson?.data ?? uploadJson
+        // Un 2xx sin JSON no es una respuesta del backend: antes reventaba con
+        // el «Unexpected token…» del navegador.
+        if (res.json === null || typeof res.json !== "object") {
+            throw uploadTransportError(UPLOAD_NETWORK_ERROR, res.status)
+        }
+        const uploadJson = res.json as { data?: OCRResult } & OCRResult
+        return uploadJson.data ?? uploadJson
     }
 
     /**
