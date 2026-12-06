@@ -1,6 +1,7 @@
 import { apiClient, handleSessionExpired, localeHeaders } from "@/lib/api-client"
 import type { InactiveResourceCode } from "@/lib/inactive-resource"
 import { exceedsProxyLimit, prepareImageForUpload } from "@/lib/image-upload"
+import { readSaveCheckinLink, type SaveCheckinLinkOutcome } from "../lib/save-checkin-link"
 import { useAuthStore } from "@/lib/store/auth-store"
 import { ApiError, toApiErrorResponse, type ApiErrorResponse } from "@/types/api"
 import { API_BASE, CONFIG } from "@/lib/config"
@@ -685,9 +686,19 @@ export class ReservationsService {
         return await apiClient.get(url)
     }
 
-    async update(uuid: string, payload: any): Promise<any> {
+    /**
+     * PUT /reservations/{uuid}. Se pide el cuerpo COMPLETO: al lado de `data`
+     * vienen `checkinLinkSentTo` y `checkinLinkSkipReason` (nota de backend
+     * 2026-12-03), que el desenvolvido por omisión descartaba.
+     */
+    async update(uuid: string, payload: any): Promise<{ reservation: any; checkinLink: SaveCheckinLinkOutcome | null }> {
         const url = `${API_BASE}/reservations/${uuid}`
-        return await apiClient.put(url, payload)
+        const body = await apiClient.put<unknown>(url, payload, { unwrapData: false })
+        const record = body && typeof body === "object" ? (body as Record<string, unknown>) : null
+        return {
+            reservation: record && "data" in record ? record.data : body,
+            checkinLink: readSaveCheckinLink(body),
+        }
     }
 
     async delete(uuid: string): Promise<void> {
@@ -724,7 +735,7 @@ export class ReservationsService {
      *
      * `fetch` directo con `FormData` — `apiClient` serializa a JSON. Las fotos se
      * recomprimen antes: el proxy de Vercel corta la PETICIÓN completa en 4,5 MB
-     * (oficial) y en la práctica ~4 MB, aunque el backend acepte 10 MB por foto.
+     * (oficial) y en la práctica ~4 MB (tope propio: 3,5 MB), aunque el backend acepte 10 MB por foto.
      * Devuelve la fila del huésped que manda el backend, ya normalizada.
      */
     async uploadWaivedGuestDocuments(

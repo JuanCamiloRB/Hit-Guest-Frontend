@@ -12,7 +12,10 @@ import type { ReservationFormInput } from "./payload"
 /**
  * El interruptor «Enviar link después de crear». En edición se sigue viendo
  * (no se quita ningún campo) pero deshabilitado y apagado, con la razón:
- * guardar cambios nunca envió el link (antes se mostraba activo y no hacía nada).
+ * el interruptor no decide nada al guardar (antes se mostraba activo y no hacía
+ * nada). Desde la nota de backend 2026-12-03 el backend envía el link por correo
+ * cuando el PUT agrega o corrige el email, y lo dice en la respuesta
+ * (`readSaveCheckinLink`); el texto lo explica.
  */
 export function CheckinLinkSection({ mode }: { mode: "create" | "edit" }) {
     const form = useFormContext<ReservationFormInput>()
@@ -26,7 +29,7 @@ export function CheckinLinkSection({ mode }: { mode: "create" | "edit" }) {
                     <SwitchField
                         variant="plain"
                         label={<><Icon icon={Send} className="text-ink-3" />Enviar link después de guardar</>}
-                        description={<span className="inline-flex items-start gap-1.5"><Icon icon={Info} size="sm" className="mt-0.5 text-ink-4" />Guardar cambios no vuelve a enviar el link. Se reenvía desde la ficha de la reserva.</span>}
+                        description={<span className="inline-flex items-start gap-1.5"><Icon icon={Info} size="sm" className="mt-0.5 text-ink-4" />Si agregas o corriges el email, al guardar se le envía el link por correo. Para reenviarlo sin cambiar el email, usa la ficha de la reserva.</span>}
                         checked={false}
                         disabled
                     />

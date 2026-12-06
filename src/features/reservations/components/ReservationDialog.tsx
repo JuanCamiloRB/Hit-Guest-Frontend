@@ -377,8 +377,16 @@ export function ReservationDialog({ mode = "create", reservationUuid, trigger }:
 
         try {
             if (!isCreate && reservationUuid) {
-                await reservationsService.update(reservationUuid, payload)
-                toast.success("Reserva actualizada exitosamente", { description: "Los cambios han sido guardados." })
+                const { checkinLink } = await reservationsService.update(reservationUuid, payload)
+                // Si se agregó o corrigió el email, el backend dice si salió el
+                // link (nota 2026-12-03). Sin eso, el aviso de siempre.
+                if (checkinLink?.kind === "skipped") {
+                    toast.warning("Reserva actualizada", { description: checkinLink.message, duration: 8000 })
+                } else {
+                    toast.success("Reserva actualizada exitosamente", {
+                        description: checkinLink?.message ?? "Los cambios han sido guardados.",
+                    })
+                }
             } else {
                 // El link solo sale solo al IMPORTAR; en una manual lo pide el
                 // front si el PM dejó la casilla marcada. Si el link falla, la

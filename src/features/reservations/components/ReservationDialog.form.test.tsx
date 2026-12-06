@@ -420,7 +420,7 @@ describe("ReservationDialog — editar", () => {
         const sendSwitch = screen.getByRole("switch", { name: /Enviar link después de guardar/ })
         expect(sendSwitch).toBeDisabled()
         expect(sendSwitch).not.toBeChecked()
-        expect(screen.getByText(/Guardar cambios no vuelve a enviar el link/)).toBeInTheDocument()
+        expect(screen.getByText(/Si agregas o corriges el email, al guardar se le envía el link por correo/)).toBeInTheDocument()
         // Lo que ya tiene la reserva no lo pisa el alojamiento.
         expect(screen.queryByText(/Sugerido por el alojamiento/)).toBeNull()
 
@@ -434,5 +434,39 @@ describe("ReservationDialog — editar", () => {
         expect("externalId" in payload).toBe(false)
         expect("statusReservationId" in payload).toBe(false)
         expect(mocks.createWithFollowUp).not.toHaveBeenCalled()
+        // Sin resultado del link (el mock no lo trae): el aviso de siempre.
+        expect(mocks.toast.success).toHaveBeenCalledWith("Reserva actualizada exitosamente", { description: "Los cambios han sido guardados." })
+    })
+
+    async function saveEdit() {
+        const user = userEvent.setup()
+        render(<ReservationDialog mode="edit" reservationUuid="r-1" trigger={<button type="button">Editar</button>} />)
+        await user.click(screen.getByRole("button", { name: "Editar" }))
+        await screen.findByDisplayValue("ada@example.com")
+        const save = screen.getByRole("button", { name: "Guardar cambios" })
+        await waitFor(() => expect(save).toBeEnabled())
+        await user.click(save)
+        await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1))
+    }
+
+    it("si el PUT dice que salió el link, el aviso nombra la dirección", async () => {
+        mocks.update.mockResolvedValue({ reservation: {}, checkinLink: { kind: "sent", to: "nueva@example.com", message: "Se envió el link de check-in a nueva@example.com." } })
+        await saveEdit()
+        await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith("Reserva actualizada exitosamente", { description: "Se envió el link de check-in a nueva@example.com." }))
+        expect(mocks.toast.warning).not.toHaveBeenCalled()
+    })
+
+    it("si no salió, es una advertencia con el motivo (la reserva sí se guardó)", async () => {
+        mocks.update.mockResolvedValue({ reservation: {}, checkinLink: { kind: "skipped", reason: "STAY_ENDED", message: "No se envió el link de check-in: la estadía ya terminó." } })
+        await saveEdit()
+        await waitFor(() => expect(mocks.toast.warning).toHaveBeenCalledWith("Reserva actualizada", { description: "No se envió el link de check-in: la estadía ya terminó.", duration: 8000 }))
+        expect(mocks.toast.success).not.toHaveBeenCalled()
+    })
+
+    it("SCHEDULED se informa como éxito, no como advertencia", async () => {
+        mocks.update.mockResolvedValue({ reservation: {}, checkinLink: { kind: "scheduled", message: "El link de check-in saldrá automáticamente antes de la llegada, según la regla de envío de la propiedad." } })
+        await saveEdit()
+        await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith("Reserva actualizada exitosamente", { description: expect.stringMatching(/saldrá automáticamente/) }))
+        expect(mocks.toast.warning).not.toHaveBeenCalled()
     })
 })
