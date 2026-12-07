@@ -5,7 +5,7 @@ import { History } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { FeedbackBanner } from "@/components/ui/feedback-banner"
 import { Icon } from "@/components/ui/icon"
-import type { VerificationAttempt } from "../lib/verification-attempts"
+import { isBlurryRetry, type VerificationAttempt } from "../lib/verification-attempts"
 import { formatDateTime } from "./identity-document-meta"
 import { VerificationAttemptDetail } from "./VerificationAttemptDetail"
 import { VerificationAttemptsSheet } from "./VerificationAttemptsSheet"
@@ -34,12 +34,16 @@ export function LatestRejectionCard({
 }) {
     const [historyOpen, setHistoryOpen] = useState(false)
     const when = formatDateTime(attempt.createdAt)
-    const title = ["Último intento rechazado", when, attempt.provider].filter(Boolean).join(" · ")
+    // Foto borrosa que no contó (nota de backend 2026-12-08): no es un intento
+    // perdido, así que el aviso es informativo y lo dice.
+    const blurry = isBlurryRetry(attempt)
+    const headline = blurry ? "Foto borrosa · no contó como intento" : "Último intento rechazado"
+    const title = [headline, when, attempt.provider].filter(Boolean).join(" · ")
 
     return (
         <>
             <FeedbackBanner
-                tone="warning"
+                tone={blurry ? "info" : "warning"}
                 density="compact"
                 title={title}
                 action={

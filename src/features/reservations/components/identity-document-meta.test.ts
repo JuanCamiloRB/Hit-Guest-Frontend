@@ -8,11 +8,33 @@ import {
     describeMissingImages,
     formatCapturedAt,
     describePmUpload,
+    verificationPendingLabel,
 } from "./identity-document-meta"
+import type { VerificationAttempt } from "../lib/verification-attempts"
 
 function doc(overrides: Partial<GuestIdentityDocument> = {}): GuestIdentityDocument {
     return { ...EMPTY_IDENTITY_DOCUMENT, ...overrides }
 }
+
+describe("foto borrosa que no contó (nota de backend 2026-12-08)", () => {
+    const blurry = { errorType: "DOCUMENT_IMAGE_BLURRY", countsAsAttempt: false } as VerificationAttempt
+
+    it("en ocr_rejected / rejected: «Foto borrosa · puede reintentar», tono informativo", () => {
+        for (const status of ["ocr_rejected", "rejected"] as const) {
+            expect(describeIdentityStatus(doc(), status, blurry)).toEqual({ label: "Foto borrosa · puede reintentar", tone: "info" })
+            expect(verificationPendingLabel(status, blurry)).toBe("Foto borrosa · puede reintentar")
+        }
+    })
+
+    it("en otros estados, o sin el rechazo, sigue la etiqueta de siempre", () => {
+        for (const status of ["fail", "expired", "abandoned"] as const) {
+            expect(describeIdentityStatus(doc(), status, blurry)).toEqual({ label: "Verificación con incidencia", tone: "warning" })
+        }
+        expect(describeIdentityStatus(doc(), "ocr_rejected")).toEqual({ label: "Verificación con incidencia", tone: "warning" })
+        expect(verificationPendingLabel("ocr_rejected")).toBe("Verificación con incidencia")
+        expect(verificationPendingLabel("pending", blurry)).toBe("Verificación en proceso")
+    })
+})
 
 describe("describeIdentityStatus", () => {
     it("la captura sin verificación nunca dice «verificada» (contrato 2026-09-27, QA 10)", () => {

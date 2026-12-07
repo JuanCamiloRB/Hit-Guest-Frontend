@@ -2592,6 +2592,40 @@ endpoint de fotos sigue sin verificarse en vivo.
 - `failureReason` `document_expired` (vencido del OCR, antes
   `document_not_approved`) ya tiene texto en `FAILURE_COPY`; antes caía al genérico.
 
+### ✅ Respuesta del backend 2026-12-08 tras la prueba de punta a punta (reserva de prueba 01a24dd1, «la 336»)
+
+- **Incidente:** del 3 al 7 de diciembre (13:06 UTC) ningún link por correo
+  salía: en el deploy del 2-dic faltó un archivo y la cola fallaba. En las
+  reservas con email eso también frenaba el envío por OTA. Los envíos de esos
+  días no se reenvían.
+- **Dónde queda el rastro de un correo:** NO en `automation-records` (eso es
+  solo para OTA y WhatsApp). Queda en `extra`: `checkinLinkSentAt` /
+  `checkinLinkSentTo` al encolar y, después, `mailDeliveryStatus` (+
+  `mailDeliveryStatusAt`) cuando confirma Mailgun. `checkinLinkSentTo` del PUT
+  y el 200 del reenvío significan «encolado», no «entregado».
+- ✅ Verificado el 2026-12-07 (15:50–15:52 COT): reenvío manual + PUT →
+  `checkinLinkSentAt` y luego `mailDeliveryStatus: "delivered"`. El PUT con el
+  mismo email en mayúsculas no envía nada (los dos campos en `null`), y el
+  backend guarda el email en minúsculas.
+- ⚠️ `mailDeliveryStatus` no se limpia al encolar un envío nuevo: se vio
+  `mailDeliveryStatusAt` (15:51) ANTERIOR al último `checkinLinkSentAt` (15:52).
+  Ese «delivered» era del envío anterior. Comparar las dos fechas antes de
+  afirmar que el último envío se entregó.
+- **Foto borrosa:** dejar `ocr_rejected` / `currentStep: rejected` con
+  `canRetry: true` es lo esperado. El panel tiene `latestRejection.countsAsAttempt:
+  false` y `errorType: "DOCUMENT_IMAGE_BLURRY"` para mostrar algo más suave
+  que «Verificación con incidencia» (propuesta del backend: «Foto borrosa,
+  puede reintentar»). **Front IMPLEMENTADO 2026-12-08 (sin commit), verificado
+  con un rechazo real:** `isBlurryRetry` (en `lib/verification-attempts.ts`)
+  exige las dos señales (un `countsAsAttempt` nulo no cuenta). La pastilla dice
+  «Foto borrosa · puede reintentar» en tono `info`, solo en `ocr_rejected`/
+  `rejected` y con `currentStep: "rejected"` (falla cerrada). La tarjeta pasa a
+  `info` con «Foto borrosa · no contó como intento». El diálogo de exoneración
+  no cambia: solo se ofrece con `canRetry: false`, que no se da en este caso.
+- **Registro de Textract en `pending`** (id 127, 0,25 USD): solo se cobra si el
+  huésped aprueba. La corrección (no crear el registro antes de la subida) sale
+  en el próximo deploy. El precio real de Textract es 0,25 USD por registro.
+
 ### ⚠️ Contrato 2026-12-01: foto borrosa rechazada antes del OCR (`DOCUMENT_IMAGE_BLURRY`) (front IMPLEMENTADO 2026-12-07, sin commit; NO verificado contra el backend)
 
 *(Plan backend `20261201_foto-borrosa-antes-del-ocr.md`.)* La subida de

@@ -114,6 +114,45 @@ describe("LatestRejectionCard en la ficha", () => {
         expect(screen.queryByText(/Último intento rechazado/)).toBeNull()
     })
 
+    describe("foto borrosa que no contó (nota de backend 2026-12-08)", () => {
+        const blurry = () => attempt({
+            countsAsAttempt: false,
+            errorType: "DOCUMENT_IMAGE_BLURRY",
+            failureReason: "document_image_quality",
+            explanations: [{ code: "document_image_blurry", meaning: "La foto se veía borrosa.", action: "Pídele que la tome de nuevo con buena luz." }],
+            detail: {},
+        })
+
+        it("pastilla «Foto borrosa · puede reintentar» y tarjeta informativa que dice que no contó", async () => {
+            mocks.getGuests.mockResolvedValue([guest({ verificationStatus: "ocr_rejected", latestRejection: blurry(), verificationSignals: { ...EMPTY_VERIFICATION_SIGNALS, reported: true, status: "ocr_rejected", currentStep: "rejected", canRetry: true, attemptsRemaining: 3 } })])
+            render(<GuestDocumentsCard reservationUuid="res-1" />)
+            expect(await screen.findByText("Foto borrosa · puede reintentar")).toBeInTheDocument()
+            expect(screen.queryByText("Verificación con incidencia")).toBeNull()
+            const card = screen.getByText(/Foto borrosa · no contó como intento/).closest("[data-slot=feedback-banner]")
+            expect(card).toHaveAttribute("data-tone", "info")
+            expect(screen.queryByText(/Último intento rechazado/)).toBeNull()
+            expect(screen.getByText("La foto se veía borrosa.")).toBeInTheDocument()
+            expect(screen.getByText("Le quedan 3 intentos.")).toBeInTheDocument()
+        })
+
+        it("si el intento SÍ contó (o el backend no lo dice), sigue siendo una incidencia", async () => {
+            for (const countsAsAttempt of [true, null]) {
+                mocks.getGuests.mockResolvedValue([guest({ verificationStatus: "ocr_rejected", latestRejection: attempt({ ...blurry(), countsAsAttempt, errorType: "DOCUMENT_IMAGE_BLURRY" }) })])
+                const { unmount } = render(<GuestDocumentsCard reservationUuid="res-1" />)
+                expect(await screen.findByText("Verificación con incidencia")).toBeInTheDocument()
+                expect(screen.getByText(/Último intento rechazado/)).toBeInTheDocument()
+                unmount()
+            }
+        })
+
+        it("con un rechazo borroso viejo y el huésped ya no rechazado, la etiqueta no se suaviza (falla cerrada)", async () => {
+            mocks.getGuests.mockResolvedValue([guest({ verificationStatus: "ocr_rejected", latestRejection: blurry(), verificationSignals: { ...EMPTY_VERIFICATION_SIGNALS, reported: true, status: "ocr_rejected", currentStep: "verification" } })])
+            render(<GuestDocumentsCard reservationUuid="res-1" />)
+            expect(await screen.findByText("Verificación con incidencia")).toBeInTheDocument()
+            expect(screen.queryByText("Foto borrosa · puede reintentar")).toBeNull()
+        })
+    })
+
     it("sin `latestRejection` no hay tarjeta", async () => {
         mocks.getGuests.mockResolvedValue([guest({ latestRejection: null })])
         render(<GuestDocumentsCard reservationUuid="res-1" />)

@@ -226,7 +226,10 @@ function GuestDocumentRow({
     const hasDocuments = guest.documentImage1 || guest.documentImage2
     const isIdentityVerified = isVerifiedGuestStatus(guest.verificationStatus)
     const verifiedAt = formatVerifiedAt(guest.verifiedAt)
-    const identityMeta = describeIdentityStatus(guest.identityDocument, guest.verificationStatus)
+    // Falla cerrada, igual que la tarjeta del rechazo: un `latestRejection` viejo no
+    // cambia la etiqueta de un huésped que ya no está rechazado.
+    const currentRejection = guest.verificationSignals.currentStep === "rejected" ? guest.latestRejection : null
+    const identityMeta = describeIdentityStatus(guest.identityDocument, guest.verificationStatus, currentRejection)
     const imageFailuresNotice = describeImageFailures(guest.identityDocument)
 
     return (
@@ -319,12 +322,12 @@ function GuestDocumentRow({
                 acciones, porque decide cuál conviene (reiniciar, exonerar, soporte). */}
             {/* Falla cerrada: aunque el backend dejara un `latestRejection` viejo,
                 no se pinta junto a un huésped que ya no está rechazado. */}
-            {guest.latestRejection && guest.verificationSignals.currentStep === "rejected" && (
+            {currentRejection && (
                 <LatestRejectionCard
                     reservationUuid={reservationUuid}
                     guestUuid={guest.uuid}
                     guestName={fullName}
-                    attempt={guest.latestRejection}
+                    attempt={currentRejection}
                     attemptsRemaining={guest.verificationSignals.attemptsRemaining}
                 />
             )}

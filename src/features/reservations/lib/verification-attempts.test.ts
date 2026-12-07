@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest"
 import {
     documentNumberIssue,
     faceComparison,
+    isBlurryRetry,
     readAttemptsResponse,
     readLatestRejection,
     readVerificationAttempt,
     retainedImages,
+    type VerificationAttempt,
 } from "./verification-attempts"
 
 const EVIDENCE_URL = "https://guest.hit.tools/api/v1/reservations/r1/guests/g1/verification/attempts/41/evidence"
@@ -60,6 +62,18 @@ const didit = {
     detail: { codes: ["DOCUMENT_NOT_APPROVED"] },
     evidence: { status: "none", retainedUntil: null, purgedAt: null, images: { front: null, back: null, selfie: null } },
 }
+
+describe("isBlurryRetry — foto borrosa que no gastó intento", () => {
+    const base = { id: 1, createdAt: null, provider: null, method: null, outcome: "rejected", guestMessages: [], explanations: [], failureReason: null } as unknown as VerificationAttempt
+    it("solo con las dos señales explícitas", () => {
+        expect(isBlurryRetry({ ...base, errorType: "DOCUMENT_IMAGE_BLURRY", countsAsAttempt: false })).toBe(true)
+        expect(isBlurryRetry({ ...base, errorType: "DOCUMENT_IMAGE_BLURRY", countsAsAttempt: null })).toBe(false)
+        expect(isBlurryRetry({ ...base, errorType: "DOCUMENT_IMAGE_BLURRY", countsAsAttempt: true })).toBe(false)
+        expect(isBlurryRetry({ ...base, errorType: "LOW_QUALITY_IMAGE", countsAsAttempt: false })).toBe(false)
+        expect(isBlurryRetry(null)).toBe(false)
+        expect(isBlurryRetry(undefined)).toBe(false)
+    })
+})
 
 describe("readVerificationAttempt", () => {
     it("lee un rechazo de Textract completo", () => {

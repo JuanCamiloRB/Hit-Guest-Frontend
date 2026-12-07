@@ -74,6 +74,17 @@ export interface VerificationAttempt {
     evidence: AttemptEvidence
 }
 
+/**
+ * Rechazo por foto borrosa que NO gastó intento (notas de backend 2026-12-01 y
+ * 2026-12-08): el huésped solo tiene que repetir la foto. La verificación queda
+ * en `ocr_rejected` / `rejected` igual, así que sin esto el panel lo pintaba
+ * como «Verificación con incidencia». Solo con las dos señales explícitas: un
+ * `countsAsAttempt` ausente (`null`) no se interpreta como «no contó».
+ */
+export function isBlurryRetry(attempt: VerificationAttempt | null | undefined): boolean {
+    return attempt?.errorType === "DOCUMENT_IMAGE_BLURRY" && attempt.countsAsAttempt === false
+}
+
 export interface AttemptsMeta {
     attemptsUsed: number | null
     attemptsRemaining: number | null

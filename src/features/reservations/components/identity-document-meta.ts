@@ -10,6 +10,13 @@ import {
     isVerifiedGuestStatus,
     type ReservationGuestVerificationStatus,
 } from "../services/reservations-service"
+import { isBlurryRetry, type VerificationAttempt } from "../lib/verification-attempts"
+
+/**
+ * Foto borrosa que no gastó intento (nota de backend 2026-12-08): más suave que
+ * «Verificación con incidencia», porque el huésped solo repite la foto.
+ */
+export const BLURRY_RETRY_LABEL = "Foto borrosa · puede reintentar"
 
 /**
  * Cómo se le cuenta al PM de dónde salió el documento que está mirando.
@@ -92,8 +99,14 @@ function describeVerificationType(doc: GuestIdentityDocument): string | null {
 export function describeIdentityStatus(
     doc: GuestIdentityDocument,
     status: ReservationGuestVerificationStatus,
+    /** El último rechazo, solo si el huésped sigue rechazado (quien llama lo filtra). */
+    latestRejection: VerificationAttempt | null = null,
 ): IdentityStatusMeta {
     if (!isVerifiedGuestStatus(status)) {
+        // Foto borrosa que no contó: no es una incidencia, el huésped solo repite la foto.
+        if (isRejectedStatus(status) && isBlurryRetry(latestRejection)) {
+            return { label: BLURRY_RETRY_LABEL, tone: "info" }
+        }
         // La exoneración es una decisión administrativa, no una incidencia ni
         // una espera: tono informativo, para que recepción la distinga de ambas.
         // La captura (2026-09-27) tampoco es incidencia ni espera: es el modo
@@ -115,7 +128,11 @@ export function describeIdentityStatus(
  * el PM puede accionar (una incidencia se atiende; una verificación en curso se
  * espera) del «todavía no empezó».
  */
-export function verificationPendingLabel(status: ReservationGuestVerificationStatus): string {
+export function verificationPendingLabel(
+    status: ReservationGuestVerificationStatus,
+    latestRejection: VerificationAttempt | null = null,
+): string {
+    if (isRejectedStatus(status) && isBlurryRetry(latestRejection)) return BLURRY_RETRY_LABEL
     // Exonerado por el PM (contrato 2026-09-08): avanza sin verificar. La
     // pastilla NUNCA puede decir «verificada» acá — el backend no lo afirma y
     // el front tampoco (QA 3 del contrato).
@@ -131,6 +148,11 @@ export function verificationPendingLabel(status: ReservationGuestVerificationSta
         return "Verificación con incidencia"
     }
     return "Identidad pendiente"
+}
+
+/** Los estados de rechazo en los que una foto borrosa puede ser la causa. */
+function isRejectedStatus(status: ReservationGuestVerificationStatus): boolean {
+    return status === "ocr_rejected" || status === "rejected"
 }
 
 function capturedByLabel(capturedBy: IdentityCapturedBy | null): string | null {
