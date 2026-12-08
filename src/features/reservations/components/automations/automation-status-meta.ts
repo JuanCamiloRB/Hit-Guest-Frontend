@@ -81,8 +81,9 @@ export function isSecondaryGuestAutomation(automationName: string): boolean {
 
 /** Status meta for an item, using the orange variant for a post-success failure. */
 export function getStatusMeta(
-    item: Pick<AutomationStatusItem, "status" | "wasSuccessful">,
+    item: Pick<AutomationStatusItem, "status" | "wasSuccessful" | "lastError">,
 ): StatusMeta {
+    if (item.status === "failed" && isAbandonedTimeout(item.lastError)) return ABANDONED_META
     if (item.status === "failed" && item.wasSuccessful) return FAILED_AFTER_SUCCESS_META
     return STATUS_META[item.status]
 }
@@ -244,6 +245,28 @@ export const TRIGGERED_BY_LABELS: Record<string, string> = {
  * Known backend error CODES that arrive untranslated in `lastError.message`
  * (e.g. billing failures raised inside async jobs) → friendly Spanish.
  */
+const ABANDONED_TIMEOUT = "abandoned_timeout"
+
+/** El código de `lastError` (string o `{message}`), recortado; `null` si no hay. */
+function errorCode(err: string | AutomationErrorDetail | null | undefined): string | null {
+    const raw = typeof err === "string" ? err : err?.message ?? null
+    return raw ? raw.trim() : null
+}
+
+/**
+ * Cerrada por la limpieza nocturna tras 48 h sin resultado (`abandoned_timeout`,
+ * nota backend 2026-12-08). El backend pide NO mostrarla como un fallo: nunca
+ * significa que un proveedor rechazó algo.
+ */
+export function isAbandonedTimeout(err: string | AutomationErrorDetail | null | undefined): boolean {
+    return errorCode(err) === ABANDONED_TIMEOUT
+}
+
+export const ABANDONED_META: StatusMeta = {
+    label: "Sin completar",
+    tone: "idle",
+}
+
 const ERROR_CODE_LABELS: Record<string, string> = {
     insufficient_balance: "Saldo insuficiente. Recarga tu saldo para ejecutar esta automatización.",
     // Airbnb iCal (2026-09-04): el feed no trae el valor de la reserva y TRA se
@@ -266,6 +289,11 @@ const ERROR_CODE_LABELS: Record<string, string> = {
     // {message} en automation-records.
     credentials_rejected:
         "En espera: el proveedor rechazó las credenciales. Se reanuda sola al guardar las credenciales.",
+    // Nota backend 2026-12-08: la limpieza nocturna cierra en `failed` un registro
+    // que quedó esperando 48 h. No es un rechazo del proveedor: el huésped no
+    // terminó. Llega como string en automation-status y como {message} en
+    // automation-records.
+    [ABANDONED_TIMEOUT]: "El huésped no completó la verificación.",
 }
 
 /**

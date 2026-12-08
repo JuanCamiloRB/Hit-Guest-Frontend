@@ -8,6 +8,7 @@ import {
     getStatusMeta,
     automationTitle,
     errorMessage,
+    isAbandonedTimeout,
 } from "./automation-status-meta"
 
 describe("PROVIDER_LABELS", () => {
@@ -128,13 +129,27 @@ describe("getStatusMeta", () => {
 
     // Un fallo tras un éxito previo es degradación, no caída dura.
     it("downgrades a post-success failure to a warning", () => {
-        const meta = getStatusMeta({ status: "failed", wasSuccessful: true })
+        const meta = getStatusMeta({ status: "failed", wasSuccessful: true, lastError: null })
         expect(meta.tone).toBe("warning")
         expect(meta.label).toBe("Falló tras éxito")
     })
 
+    // Nota backend 2026-12-08: cerrada por la limpieza nocturna, no un rechazo.
+    it("abandoned_timeout no se muestra como fallo, aunque hubiera éxito antes", () => {
+        for (const lastError of ["abandoned_timeout", " abandoned_timeout "]) {
+            expect(getStatusMeta({ status: "failed", wasSuccessful: false, lastError })).toEqual({ label: "Sin completar", tone: "idle" })
+        }
+        expect(getStatusMeta({ status: "failed", wasSuccessful: true, lastError: "abandoned_timeout" }).label).toBe("Sin completar")
+        expect(errorMessage("abandoned_timeout")).toBe("El huésped no completó la verificación.")
+        // Solo con `failed`; y otro código sigue siendo un fallo.
+        expect(getStatusMeta({ status: "completed", wasSuccessful: true, lastError: "abandoned_timeout" }).label).toBe("Completado")
+        expect(getStatusMeta({ status: "failed", wasSuccessful: false, lastError: "identity_not_verified" }).tone).toBe("danger")
+        expect(isAbandonedTimeout(null)).toBe(false)
+        expect(isAbandonedTimeout({ message: "abandoned_timeout", httpStatus: null, httpBody: null })).toBe(true)
+    })
+
     it("keeps a first-time failure at danger", () => {
-        expect(getStatusMeta({ status: "failed", wasSuccessful: false }).tone).toBe("danger")
+        expect(getStatusMeta({ status: "failed", wasSuccessful: false, lastError: null }).tone).toBe("danger")
     })
 
     // "No aplica" no es un estado: se pinta como ausencia (tone "none" => guion)

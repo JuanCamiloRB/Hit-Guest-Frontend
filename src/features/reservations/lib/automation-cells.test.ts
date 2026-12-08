@@ -90,6 +90,14 @@ describe("estados de una automatización", () => {
         expect(checkin.lines[1].text).toMatch(/falló: La identidad no se verificó$/)
     })
 
+    it("abandoned_timeout (nota backend 2026-12-08): el huésped no completó, no es rojo ni «falló»", () => {
+        const checkin = buildAutomationCells(src({ items: [item({ providerSlug: "textract", automationName: "Identity Verification - Main Guest", status: "failed", lastError: "abandoned_timeout" })] })).checkin!
+        expect(checkin.state).not.toBe("failed")
+        expect(checkin.lines[1].state).toBe("idle")
+        expect(checkin.lines[1].text).toMatch(/el huésped no completó la verificación/)
+        expect(checkin.lines[1].text).not.toMatch(/falló|abandoned_timeout/)
+    })
+
     it("falló después de un envío correcto: degradado (pending), no un fallo de cero", () => {
         const cells = buildAutomationCells(src({ items: [item({ status: "failed", wasSuccessful: true })] }))
         expect(cells.tra!.state).toBe("pending")

@@ -19,7 +19,7 @@ import type {
     AutomationUsageRecord,
     UsageRecordStatus,
 } from "@/features/properties/types/automation"
-import { formatRunDate, errorMessage, TRIGGERED_BY_LABELS } from "./automation-status-meta"
+import { ABANDONED_META, formatRunDate, errorMessage, isAbandonedTimeout, TRIGGERED_BY_LABELS } from "./automation-status-meta"
 import { CHANNEL_LABEL } from "@/features/properties/lib/checkin-link-delivery"
 import { SKIPPED_REASON_COPY } from "../../lib/skipped-reasons"
 import { LoadingState } from "@/components/ui/loading-state"
@@ -44,6 +44,12 @@ const RECORD_STATUS_META: Record<UsageRecordStatus, { label: string; tone: Statu
     completed: { label: "OK", tone: "success" },
     failed: { label: "Fallido", tone: "danger" },
     pending: { label: "Procesando", tone: "warning" },
+}
+
+/** La pastilla de un registro. Cerrado por abandono (nota backend 2026-12-08): no es un fallo. */
+export function recordStatusMeta(record: Pick<AutomationUsageRecord, "status" | "lastError">): { label: string; tone: StatusTone } {
+    if (record.status === "failed" && isAbandonedTimeout(record.lastError)) return ABANDONED_META
+    return RECORD_STATUS_META[record.status]
 }
 
 /** Lo que respondió (o no) la carga de UNA automatización concreta. */
@@ -151,7 +157,7 @@ function HistoryRow({
     record: AutomationUsageRecord
     reservationUuid: string
 }) {
-    const meta = RECORD_STATUS_META[record.status]
+    const meta = recordStatusMeta(record)
     const detail = recordDetail(record)
     const trigger = record.triggeredBy
         ? (TRIGGERED_BY_LABELS[record.triggeredBy] ?? record.triggeredBy)
@@ -207,13 +213,20 @@ function HistoryRow({
  * Un provider facturable con tarifa 0 (WhatsApp mientras Finanzas no la fije,
  * contrato 2026-09-19 §9) no puede leerse como «0.0000», que parece un error.
  */
+/**
+ * Qué se cobra por un registro. `billable` significa «se cobraría si se
+ * completa», no «se cobró» (nota backend 2026-12-08): solo una ejecución
+ * `completed` se cobra, el mismo criterio que el tablero de consumo
+ * (`consumption-service`). Un fallido o abandonado no costó nada.
+ */
 export function chargeLabel(
-    record: Pick<AutomationUsageRecord, "billable" | "unitCost" | "responsePayload">,
+    record: Pick<AutomationUsageRecord, "status" | "billable" | "unitCost" | "responsePayload">,
 ): string {
-    if (record.responsePayload?.skipped === true || !record.billable) return "Sin cargo"
+    if (record.responsePayload?.skipped === true || !record.billable || record.status === "failed") return "Sin cargo"
     const unitCost = record.unitCost != null ? Number(record.unitCost) : null
     if (unitCost === 0) return "Facturable · sin costo por ahora"
-    return `Facturable${record.unitCost != null ? ` · ${record.unitCost}` : ""}`
+    const cost = record.unitCost != null ? ` · ${record.unitCost}` : ""
+    return record.status === "pending" ? `Se cobra si se completa${cost}` : `Facturable${cost}`
 }
 
 export { SKIPPED_REASON_COPY } from "../../lib/skipped-reasons"

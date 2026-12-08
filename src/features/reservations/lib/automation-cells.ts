@@ -23,7 +23,7 @@ import type { DigitalContractSummary } from "./digital-contract"
 
 export { readDigitalContract, type DigitalContractSummary } from "./digital-contract"
 import { isCredentialsRejectedError } from "@/lib/credentials-rejection"
-import { automationTitle, errorMessage } from "../components/automations/automation-status-meta"
+import { automationTitle, errorMessage, isAbandonedTimeout } from "../components/automations/automation-status-meta"
 import {
     mailStatusMeta,
     whatsappStatusMeta,
@@ -199,7 +199,8 @@ function itemState(item: AutomationStatusItem): CellState {
     switch (item.status) {
         case "completed": return "success"
         // Falló después de haber salido bien: degradado, no un fallo de cero.
-        case "failed": return item.wasSuccessful ? "pending" : "failed"
+        // Cerrada por abandono (nota backend 2026-12-08): no es un fallo.
+        case "failed": return isAbandonedTimeout(item.lastError) ? "idle" : item.wasSuccessful ? "pending" : "failed"
         case "pending": return "pending"
         case "not_started": return "idle"
         default: return "idle"
@@ -234,6 +235,7 @@ function itemLine(item: AutomationStatusItem, title?: string): DetailLine {
         case "completed":
             return { state, text: `${prefix}completado${at(item.lastSuccessAt ?? item.lastRunAt)}` }
         case "failed": {
+            if (isAbandonedTimeout(item.lastError)) return { state, text: `${prefix}el huésped no completó la verificación${at(item.lastRunAt)}` }
             const why = readableError(item.lastError)
             const base = item.wasSuccessful ? "falló después de un envío correcto" : "falló"
             return { state, text: `${prefix}${base}${at(item.lastRunAt)}${why ? `: ${why}` : ""}` }

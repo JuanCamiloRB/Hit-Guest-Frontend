@@ -2592,6 +2592,38 @@ endpoint de fotos sigue sin verificarse en vivo.
 - `failureReason` `document_expired` (vencido del OCR, antes
   `document_not_approved`) ya tiene texto en `FAILURE_COPY`; antes caía al genérico.
 
+### ✅ Contrato 2026-12-07 (en producción 13:18 UTC): el registro de identidad nace con el resultado (front IMPLEMENTADO 2026-12-08, sin commit)
+
+*(Plan backend `20261202_registro-identidad-nace-con-el-resultado.md`.)* Sin
+cambios de endpoint ni de campos. Para los dos proveedores, la fila de
+identidad en `automation-status`:
+- sin resultado → `not_started`, sin registro;
+- rechazo del proveedor → `failed`, `lastError: identity_not_verified`, no
+  cobrable, costo 0;
+- aprobado → `completed`, se cobra una vez.
+
+**Nunca queda en `pending`.** Hay un solo registro por huésped y reserva: un
+segundo rechazo lo actualiza y una aprobación posterior lo vuelve `completed`.
+No dejan registro una sesión de Didit vencida o abandonada, una caída de AWS ni
+una foto borrosa rechazada antes del OCR. El estado vivo sigue en el bloque del
+huésped (`verification`, `latestRejection`, `/verification/attempts`).
+`billable = 1` significa «se cobraría si se completa», no «se cobró».
+
+- ✅ Verificado (solo lectura): el registro 107 de 01a22806 quedó `failed` con
+  `lastError: "abandoned_timeout"` (texto en `automation-status`;
+  `{message}` y `responsePayload.error` en `automation-records`), cerrado por
+  `usage-records:cleanup-stale-pending` (48 h).
+- **Front:** `abandoned_timeout` → pastilla «Sin completar» en tono `idle`, y el
+  texto «El huésped no completó la verificación.». Aplica a la tarjeta
+  (`getStatusMeta`), al historial (`recordStatusMeta`/`recordDetail`) y al
+  semáforo de Operaciones (`automation-cells`, celda `idle`). El backend pide
+  no mostrarlo como fallo.
+- **Front:** `chargeLabel` del historial: `failed` → «Sin cargo»; `pending` →
+  «Se cobra si se completa · X»; solo `completed` → «Facturable · X». Es el
+  mismo criterio que `consumption-service`.
+- Registros anteriores al cambio: el 127 (01a24dd1, prueba del 6-dic) sigue en
+  `pending` hasta la limpieza nocturna; debería cerrarse en `abandoned_timeout`.
+
 ### ✅ Respuesta del backend 2026-12-08 tras la prueba de punta a punta (reserva de prueba 01a24dd1, «la 336»)
 
 - **Incidente:** del 3 al 7 de diciembre (13:06 UTC) ningún link por correo
