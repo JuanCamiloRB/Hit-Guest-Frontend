@@ -1,4 +1,5 @@
 import { apiClient, handleSessionExpired, localeHeaders } from "@/lib/api-client"
+import { readUnitListings, type UnitListing } from "../lib/unit-listings"
 import type { InactiveResourceCode } from "@/lib/inactive-resource"
 import { exceedsProxyLimit, prepareImageForUpload } from "@/lib/image-upload"
 import { readSaveCheckinLink, type SaveCheckinLinkOutcome } from "../lib/save-checkin-link"
@@ -492,6 +493,8 @@ export interface ReservationDetailData {
     phone?: string
     propertyName: string
     unitName: string
+    /** Las habitaciones de la reserva, la principal primero (`unitListings`); `[]` = no vino. */
+    unitListings: UnitListing[]
     checkIn: Date
     checkOut: Date
     nights: number
@@ -637,7 +640,9 @@ export class ReservationsService {
             propertyName: propertyName || UNKNOWN_PROPERTY_LABEL,
             unitName: listing?.internalName || listing?.internal_name
                 ? `${listing?.name ?? "Alojamiento"} (${listing.internalName ?? listing.internal_name})`
-                : listing?.name || "Alojamiento",
+                // `listing: null` (alojamiento borrado) igual trae su nombre en `unitListings`.
+                : listing?.name || readUnitListings(r)[0]?.name || "Alojamiento",
+            unitListings: readUnitListings(r),
             checkIn,
             checkOut,
             nights: differenceInDays(checkOut, checkIn) || 1,
@@ -1247,7 +1252,8 @@ export class ReservationsService {
                     || listing?.propertyUuid
                     || listing?.property_uuid
                     || ""
-                const unitName = unitLabel(listing?.name, listing?.internalName ?? listing?.internal_name)
+                // `listing: null` (alojamiento borrado) igual trae su nombre en `unitListings`.
+                const unitName = unitLabel(listing?.name ?? readUnitListings(r)[0]?.name, listing?.internalName ?? listing?.internal_name)
                 const unitId = listingUuid || r.listingId?.toString() || r.listing_id?.toString() || ""
 
                 const status = mapReservationStatus(r)
@@ -1261,6 +1267,7 @@ export class ReservationsService {
                     propertyName,
                     unitId,
                     unitName,
+                    unitListings: readUnitListings(r),
                     checkIn,
                     checkOut,
                     nights: differenceInDays(checkOut, checkIn) || 1,

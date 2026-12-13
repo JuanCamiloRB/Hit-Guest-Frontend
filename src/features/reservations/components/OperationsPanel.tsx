@@ -1,12 +1,13 @@
 "use client"
 
 import { useState, type ReactNode } from "react"
+import { roomsCountLabel } from "../lib/unit-listings"
 import { reservationsService } from "../services/reservations-service"
 import { useReservationDetail } from "../hooks/useReservationDetail"
 import { UNKNOWN_CHANNEL_LABEL } from "@/lib/reservation-channel"
 import { format } from "date-fns"
 import { es } from "date-fns/locale"
-import { Printer, Edit, ChevronRight, Send, Copy, MessageSquare, Calendar, Home, FileText, Users, Mail, Phone, Moon, type LucideIcon } from "lucide-react"
+import { Printer, Edit, ChevronRight, Send, Copy, MessageSquare, Calendar, Home, FileText, Users, Mail, Phone, Moon, DoorOpen, type LucideIcon } from "lucide-react"
 import { Icon } from "@/components/ui/icon"
 import { Note } from "@/components/ui/note"
 import { DefinitionItem } from "@/components/ui/definition-list"
@@ -364,7 +365,7 @@ export function OperationsPanel({ reservationId }: { reservationId: string }) {
                                 icono acompaña a la etiqueta en tinta apagada y el valor
                                 es lo único con peso: la jerarquía la lleva el dato. */}
                             <dl className="mt-6 grid grid-cols-2 gap-x-4 gap-y-6 border-t border-rule pt-6 lg:grid-cols-4">
-                                <DetailCell icon={Home} label="Propiedad" value={data.propertyName} hint={data.unitName} />
+                                <DetailCell icon={Home} label="Propiedad" value={data.propertyName} hint={roomsCountLabel(data.unitListings) ?? data.unitName} />
                                 <DetailCell
                                     icon={Calendar}
                                     label="Estancia"
@@ -391,6 +392,14 @@ export function OperationsPanel({ reservationId }: { reservationId: string }) {
                                         ? "por declarar"
                                         : data.totalGuests === 1 ? "huésped" : "huéspedes"}
                                 />
+                                {/* Varias habitaciones (`unitListings`, nota backend 2026-12-07 §4): se
+                                    nombran todas en su propio renglón. En la pista de «Propiedad» se
+                                    truncaban y no se leía ninguna. */}
+                                {roomsCountLabel(data.unitListings) && (
+                                    <DefinitionItem icon={DoorOpen} label="Habitaciones" className="col-span-2 lg:col-span-4">
+                                        {data.unitListings.map((unit) => unit.name).join(", ")}
+                                    </DefinitionItem>
+                                )}
                             </dl>
 
                             {/* Automation Section — live status + manual redispatch */}

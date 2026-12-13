@@ -25,7 +25,7 @@ import { SwitchField } from "@/components/ui/switch-field"
 import { CheckboxField } from "@/components/ui/checkbox-field"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
-import { fieldErrorMessage, getErrorMessage } from "@/lib/notify-error"
+import { fieldErrorMessage, listItemErrorMessage, getErrorMessage } from "@/lib/notify-error"
 import { automationService } from "../../services/automation-service"
 import { getOverrideFieldSchema, isOverridableSlug } from "../../data/automation-definitions"
 import {
@@ -432,7 +432,15 @@ export function AutomationOverrideModal({
 
     const focusFirstInvalidField = () => {
         requestAnimationFrame(() => {
-            contentRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+            const invalid = contentRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
+            // Una lista (cerraduras) marca el grupo, que no recibe foco: se lleva a la
+            // vista y su primer control toma el foco.
+            if (invalid?.getAttribute("role") === "group") {
+                invalid.scrollIntoView?.({ block: "nearest" })
+                // El primer campo, no la papelera que va antes en el DOM.
+                const field = invalid.querySelector<HTMLElement>("input") ?? invalid.querySelector<HTMLElement>("button")
+                field?.focus()
+            } else invalid?.focus()
         })
     }
 
@@ -597,6 +605,7 @@ export function AutomationOverrideModal({
             const backendFieldErrors = Object.fromEntries(
                 fieldSchema.flatMap((field) => {
                     const message = fieldErrorMessage(err, `parameters.${field.key}`, field.key)
+                        ?? (field.type === "array" ? listItemErrorMessage(err, `parameters.${field.key}`) : null)
                     return message ? [[field.key, message]] : []
                 }),
             )

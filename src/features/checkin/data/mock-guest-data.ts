@@ -12,7 +12,6 @@ import type {
   CatalogItem,
   IdentityResolution,
   VerificationResult,
-  SmartlockCode,
   ContractTemplate,
   CompleteGuestResponse,
   GuestFormSchemaResponse,
@@ -454,13 +453,6 @@ export const mockVerificationApproved = (): VerificationResult => ({
   },
   documentsExpired: false,
 })
-
-export const mockSmartlockCodes = (): SmartlockCode[] => [
-  { name: 'Entrada edificio', type: 'building_entrance', code: '4821',
-    validFrom: '2026-05-15', validUntil: '2026-05-20' },
-  { name: 'Apto 304', type: 'unit_entrance', code: '1567',
-    validFrom: '2026-05-15', validUntil: '2026-05-20' },
-]
 
 export function mockContractTemplate(): ContractTemplate {
   return {

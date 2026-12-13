@@ -76,6 +76,39 @@ describe("toListingPayload", () => {
     })
 })
 
+describe("toListingPayload — cerradura de la habitación (nota backend 2026-12-07 §2)", () => {
+    const INHERIT = { inheritWifi: true, inheritSchedule: true, inheritPolicies: true, inheritAmenities: true }
+    const extraOf = (lock: Record<string, unknown>) =>
+        toListingPayload("p", { name: "Suite 304", roomTypeId: 1, extra: { ...INHERIT, ...lock } }).extra
+
+    it("sin la clave, o con el `null` que trae el GET, no viaja nada: guardar sin tocarla no la menciona", () => {
+        expect(extraOf({})).toEqual({ startPrice: 0 })
+        expect(extraOf({ lockName: "huérfano" })).toEqual({ startPrice: 0 })
+        expect(extraOf({ lockId: null, lockName: null })).toEqual({ startPrice: 0 })
+    })
+
+    it("el id escrito viaja como entero y el nombre recortado", () => {
+        expect(extraOf({ lockId: " 123456 ", lockName: "  Suite 304 " })).toMatchObject({ lockId: 123456, lockName: "Suite 304" })
+        expect(extraOf({ lockId: 77 })).toMatchObject({ lockId: 77 })
+        expect("lockName" in extraOf({ lockId: 77 })).toBe(false)
+    })
+
+    it("vaciar el nombre lo borra (vuelve al nombre del alojamiento)", () => {
+        expect(extraOf({ lockId: "5", lockName: "  " })).toMatchObject({ lockId: 5, lockName: null })
+    })
+
+    it("vaciar el id borra la cerradura: viaja null en los dos campos", () => {
+        expect(extraOf({ lockId: "", lockName: "Suite 304" })).toMatchObject({ lockId: null, lockName: null })
+        expect(extraOf({ lockId: "   " })).toMatchObject({ lockId: null, lockName: null })
+    })
+
+    it("un id que no es entero viaja tal cual (el 422 del backend lo dice)", () => {
+        expect(extraOf({ lockId: "12a" })).toMatchObject({ lockId: "12a" })
+        // Más de 15 dígitos: `Number` lo redondearía a otro id.
+        expect(extraOf({ lockId: "12345678901234567" })).toMatchObject({ lockId: "12345678901234567" })
+    })
+})
+
 describe("toAmenityIds — el round-trip asimétrico del backend", () => {
     it("los objetos enriquecidos del GET vuelven como los ids que el PUT exige", () => {
         // El caso EXACTO del warning de producción (2026-09-06): re-enviar lo

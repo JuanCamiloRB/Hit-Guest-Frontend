@@ -41,6 +41,7 @@ function detail(guestName: string): ReservationDetailData {
         phone: "+573001112233",
         propertyName: "Pullman",
         unitName: "Suite 101",
+        unitListings: [{ uuid: "l-101", name: "Suite 101" }],
         checkIn: new Date(2026, 10, 13),
         checkOut: new Date(2026, 10, 15),
         nights: 2,
@@ -268,5 +269,33 @@ describe("OperationsPanel — propiedad importada sin envío del link (contrato 
             description: "Crea y activa «Check-in Link Delivery» primero.",
             action: { label: "Configurar envío" },
         })
+    })
+})
+
+describe("OperationsPanel — reserva de varias habitaciones (nota backend 2026-12-07 §4)", () => {
+    beforeEach(() => {
+        vi.clearAllMocks()
+        resetReservationDetailCache()
+    })
+
+    it("el detalle nombra todas las habitaciones", async () => {
+        mocks.getById.mockResolvedValue({
+            ...detail("Ana García"),
+            unitName: "Suite Junior · 304",
+            unitListings: [{ uuid: "a", name: "Suite Junior · 304" }, { uuid: "b", name: "Suite Junior · 305" }],
+        })
+        render(<OperationsPanel reservationId="r1" />)
+        expect(await screen.findByText("2 habitaciones")).toBeInTheDocument()
+        // Los nombres, completos, en su propio renglón (la pista se trunca).
+        const rooms = screen.getByText("Suite Junior · 304, Suite Junior · 305")
+        expect(rooms.closest("[data-slot=definition-item]")).toHaveTextContent(/^Habitaciones/)
+        expect(rooms).not.toHaveClass("truncate")
+    })
+
+    it("con una sola, el alojamiento como siempre", async () => {
+        mocks.getById.mockResolvedValue(detail("Ana García"))
+        render(<OperationsPanel reservationId="r1" />)
+        expect(await screen.findByText("Suite 101")).toBeInTheDocument()
+        expect(screen.queryByText("Habitaciones")).toBeNull()
     })
 })

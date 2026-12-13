@@ -50,6 +50,7 @@ import {
     normalizeExecutionOrder,
     normalizeOptionalId,
 } from "../lib/automation-numbers"
+import { withIntegerLockIds } from "../lib/ttlock-locks"
 
 /**
  * Canonicalizes a provider slug so comparisons are stable regardless of the
@@ -493,7 +494,7 @@ class AutomationService {
     async create(payload: PropertyAutomationCreatePayload): Promise<PropertyAutomation> {
         const url = `${API_BASE}/property-automations`
         try {
-            const response = await apiClient.post<any>(url, payload)
+            const response = await apiClient.post<any>(url, withIntegerLockIds(payload))
             return this.normalize(response?.data ?? response)
         } catch (error: any) {
             console.error("[AutomationService] create error:", error)
@@ -511,7 +512,7 @@ class AutomationService {
     ): Promise<PropertyAutomation> {
         const url = `${API_BASE}/property-automations/${automationUuid}`
         try {
-            const response = await apiClient.patch<any>(url, payload)
+            const response = await apiClient.patch<any>(url, withIntegerLockIds(payload))
             return this.normalize(response?.data ?? response)
         } catch (error: any) {
             console.error("[AutomationService] update error:", error)
@@ -533,7 +534,7 @@ class AutomationService {
     ): Promise<PropertyAutomation> {
         const url = `${API_BASE}/property-automations/${automationUuid}/configure`
         try {
-            const response = await apiClient.patch<any>(url, payload)
+            const response = await apiClient.patch<any>(url, withIntegerLockIds(payload))
             return this.normalize(response?.data ?? response)
         } catch (error: any) {
             console.error("[AutomationService] configure error:", error)
@@ -982,7 +983,7 @@ class AutomationService {
         payload: ListingAutomationOverrideCreatePayload,
     ): Promise<ListingAutomationOverride> {
         const url = `${API_BASE}/listing-automation-overrides`
-        const response: any = await apiClient.post(url, payload)
+        const response: any = await apiClient.post(url, withIntegerLockIds(payload))
         return this.normalizeOverride(response?.data ?? response, payload.listingUuid)
     }
 
@@ -996,7 +997,7 @@ class AutomationService {
         payload: ListingAutomationOverrideUpdatePayload,
     ): Promise<ListingAutomationOverride> {
         const url = `${API_BASE}/listing-automation-overrides/${overrideUuid}`
-        const response: any = await apiClient.patch(url, payload)
+        const response: any = await apiClient.patch(url, withIntegerLockIds(payload))
         return this.normalizeOverride(response?.data ?? response)
     }
 

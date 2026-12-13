@@ -8,6 +8,7 @@ import { readPropertyTypeId } from "./property-type"
 import { apiResponseToFormData } from "../types"
 import { readExternalPmsConnections, type ExternalPmsConnection } from "./external-pms-ids"
 import { readDeclaredCapacity } from "./declared-capacity"
+import { readPmsCategory, type PmsCategory } from "./pms-category"
 import { readLinkDeliveryConfigured } from "./pending-checkin-links"
 
 /** A listing plus the raw API fields the listings table reads (lock id, locale…). */
@@ -23,6 +24,8 @@ export interface PortfolioListing extends Unit {
      * afirma que no tiene ninguno; `null` = la respuesta no trajo la clave.
      */
     connections: ExternalPmsConnection[] | null
+    /** Categoría del PMS (`pmsCategory`, solo lectura); `null` = no es una habitación de un PMS. */
+    category: PmsCategory | null
 }
 
 
@@ -139,6 +142,7 @@ export function toListing(raw: any, index: number): PortfolioListing {
         bedrooms: readDeclaredCapacity(raw).bedrooms,
         bathrooms: readDeclaredCapacity(raw).bathrooms,
         connections: readExternalPmsConnections(raw),
+        category: readPmsCategory(raw),
     }
 }
 

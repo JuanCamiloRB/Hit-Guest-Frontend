@@ -1,6 +1,7 @@
 "use client"
 
 import { ColumnDef, SortingFn } from "@tanstack/react-table"
+import { extraRoomsLabel } from "../lib/unit-listings"
 import { UNKNOWN_CHANNEL_LABEL } from "@/lib/reservation-channel"
 import { cancelDetailPrefetch, startDetailPrefetch } from "../lib/detail-prefetch"
 import { CircleHelp, RefreshCw, Trash2, type LucideIcon } from "lucide-react"
@@ -293,6 +294,7 @@ export function ReservationMobileRow({ reservation, onDelete, onRetryStatus, cel
                     </TextLink>
                     <span className="truncate text-xs text-ink-2">
                         {reservation.unitName}
+                        {extraRoomsLabel(reservation.unitListings) && <> ({extraRoomsLabel(reservation.unitListings)})</>}
                         {reservation.propertyName && reservation.unitName !== reservation.propertyName && <> · {reservation.propertyName}</>}
                     </span>
                     <span className="text-xs text-ink-3 tabular-nums">
@@ -363,6 +365,10 @@ export function getColumns(options?: ColumnsOptions): ColumnDef<Reservation>[] {
                     // fallo mientras solo está cargando.
                     secondary={<>
                         <span className="text-ink-2">{reservation.unitName}</span>
+                        {/* Reserva de varias habitaciones (nota backend 2026-12-07 §4): la principal y cuántas más. */}
+                        {extraRoomsLabel(reservation.unitListings) && (
+                            <span className="text-ink-2"> ({extraRoomsLabel(reservation.unitListings)})</span>
+                        )}
                         {reservation.propertyName && reservation.unitName !== reservation.propertyName && (
                             <> · {reservation.propertyName}</>
                         )}

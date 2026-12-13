@@ -4,7 +4,7 @@ import Link from "next/link"
 import { FileText, KeyRound, LockKeyhole, MapPinned } from "lucide-react"
 import { Icon } from "@/components/ui/icon"
 import type { CheckinPortalResponse, PortalDocument } from "@/features/checkin/types/checkin"
-import { SmartlockCodes } from "./SmartlockCodes"
+import { AccessCodes } from "./AccessCodes"
 import { Heading } from "@/components/ui/heading"
 import { Surface } from "@/components/ui/card"
 import { IconBadge } from "@/components/ui/icon-badge"
@@ -35,11 +35,11 @@ export function isAccessInstructionDocument(document: PortalDocument): boolean {
 /**
  * Persistent post-check-in module. It only renders data already authorized by
  * the check-in portal: active instruction documents and, when backend exposes
- * them after full completion, reservation smart-lock codes.
+ * them after full completion, the reservation's access codes (`accessCodes`).
  */
 export function AccessInstructionsPanel({ portal, unlocked }: AccessInstructionsPanelProps) {
     const instructions = (portal.documents ?? []).filter(isAccessInstructionDocument)
-    const codes = portal.smartlockCodes ?? []
+    const codes = portal.accessCodes ?? []
     const hasAccessContent = instructions.length > 0 || codes.length > 0
 
     return (
@@ -59,8 +59,10 @@ export function AccessInstructionsPanel({ portal, unlocked }: AccessInstructions
                     </div>
                 </div>
 
-                {unlocked && (
-                    <div className="mt-4 space-y-2 border-t border-rule pt-4">
+                {/* Con códigos pero sin documentos, la lista quedaba como una raya
+                    con un hueco vacío debajo: los códigos van en su propia tarjeta. */}
+                {unlocked && (instructions.length > 0 || !hasAccessContent) && (
+                    <div data-slot="access-instructions-list" className="mt-4 space-y-2 border-t border-rule pt-4">
                         {instructions.map((document) => (
                             <Link
                                 key={document.uuid}
@@ -83,7 +85,7 @@ export function AccessInstructionsPanel({ portal, unlocked }: AccessInstructions
                             <div className="flex items-start gap-3 rounded-xl bg-warning-sunk px-4 py-3 text-warning">
                                 <Icon icon={KeyRound} className="mt-0.5" />
                                 <p className="text-xs leading-relaxed">
-                                    El alojamiento todavía no ha publicado instrucciones o códigos para esta reserva.
+                                    El alojamiento todavía no ha publicado instrucciones o códigos para esta reserva. Si los publica, los verás al volver a abrir este link.
                                 </p>
                             </div>
                         )}
@@ -91,7 +93,7 @@ export function AccessInstructionsPanel({ portal, unlocked }: AccessInstructions
                 )}
             </Surface>
 
-            {unlocked && codes.length > 0 && <SmartlockCodes codes={codes} />}
+            {unlocked && codes.length > 0 && <AccessCodes codes={codes} />}
         </section>
     )
 }

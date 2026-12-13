@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
     getRoomTypes: vi.fn(),
     getCurrencies: vi.fn(),
     toastSuccess: vi.fn(),
+    toastError: vi.fn(),
 }))
 
 vi.mock("@/features/auth/services/catalog-service", () => ({
@@ -29,9 +30,10 @@ vi.mock("../services/automation-service", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../services/automation-service")>()
     return { ...actual, automationService: { listGlobal: async () => [], listListingOverrides: async () => [] } }
 })
-vi.mock("sonner", () => ({ toast: { success: mocks.toastSuccess, error: vi.fn(), info: vi.fn(), warning: vi.fn() } }))
+vi.mock("sonner", () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError, info: vi.fn(), warning: vi.fn() } }))
 
 import { PropertiesUnits } from "./PropertiesUnits"
+import { ApiError } from "@/types/api"
 
 function Wrapper({ children, units = [] }: { children: ReactNode; units?: unknown[] }) {
     const form = useForm({ defaultValues: { uuid: "p-1", statusRecordId: 6, units } })
@@ -172,5 +174,115 @@ describe("PropertiesUnits — el diálogo rediseñado escribe lo mismo de siempr
         await user.keyboard("{Escape}")
         await user.click(screen.getByRole("button", { name: "Suite 101" }))
         expect(await screen.findByRole("dialog", { name: "Editar alojamiento" })).toBeInTheDocument()
+    })
+})
+
+describe("PropertiesUnits — cerradura de la habitación y categoría del PMS (nota backend 2026-12-07 §1-2)", () => {
+    beforeEach(() => {
+        vi.clearAllMocks()
+        mocks.getRoomTypes.mockResolvedValue([{ id: 3, name: "Suite" }])
+        mocks.getCurrencies.mockResolvedValue([{ id: "COP", name: "COP - Peso colombiano" }])
+        mocks.createListing.mockResolvedValue({ uuid: "l-new", extra: {} })
+        vi.spyOn(console, "error").mockImplementation(() => {})
+    })
+
+    it("la cerradura escrita en Operación viaja en `extra` con el id como entero", async () => {
+        const { user, dialog } = await openNewUnit()
+        await waitFor(() => expect(within(dialog).getByRole("button", { name: "Añadir alojamiento" })).toBeEnabled())
+        await user.type(within(dialog).getByLabelText(/Nombre del alojamiento/), "Suite Junior · 304")
+        await user.click(within(dialog).getByRole("combobox", { name: /Categoría/ }))
+        await user.click(await screen.findByRole("option", { name: "Suite" }))
+        await user.type(within(dialog).getByLabelText(/Correo de contacto/), "suite@mirador.co")
+
+        await user.click(within(dialog).getByRole("tab", { name: "Operación" }))
+        expect(within(dialog).getByRole("heading", { name: "Cerradura de la habitación" })).toBeInTheDocument()
+        await user.type(within(dialog).getByLabelText("ID de la cerradura en TTLock"), "123456")
+        await user.type(within(dialog).getByLabelText("Nombre de la puerta"), "Puerta 304")
+        await user.click(within(dialog).getByRole("button", { name: "Añadir alojamiento" }))
+
+        await waitFor(() => expect(mocks.createListing).toHaveBeenCalledTimes(1))
+        expect(mocks.createListing.mock.calls[0][0].extra).toMatchObject({ lockId: 123456, lockName: "Puerta 304" })
+    })
+
+    it("un id que no es entero no se envía: se marca bajo su campo en Operación", async () => {
+        const { user, dialog } = await openNewUnit()
+        await waitFor(() => expect(within(dialog).getByRole("button", { name: "Añadir alojamiento" })).toBeEnabled())
+        await user.type(within(dialog).getByLabelText(/Nombre del alojamiento/), "Suite 304")
+        await user.click(within(dialog).getByRole("combobox", { name: /Categoría/ }))
+        await user.click(await screen.findByRole("option", { name: "Suite" }))
+        await user.type(within(dialog).getByLabelText(/Correo de contacto/), "suite@mirador.co")
+        await user.click(within(dialog).getByRole("tab", { name: "Operación" }))
+        await user.type(within(dialog).getByLabelText("ID de la cerradura en TTLock"), "12a")
+        await user.click(within(dialog).getByRole("button", { name: "Añadir alojamiento" }))
+
+        const lockId = within(dialog).getByLabelText("ID de la cerradura en TTLock")
+        await waitFor(() => expect(lockId).toHaveAttribute("aria-invalid", "true"))
+        expect(within(dialog).getByText(/el número que le da TTLock/)).toBeInTheDocument()
+        expect(mocks.createListing).not.toHaveBeenCalled()
+    })
+
+    it("un 422 en `extra.lockId` se muestra bajo el campo, en Operación, con el texto del backend", async () => {
+        mocks.createListing.mockRejectedValue(new ApiError(422, {
+            message: "El ID de la cerradura debe ser al menos 1.",
+            errors: { "extra.lockId": ["El ID de la cerradura debe ser al menos 1."] },
+        }))
+        const { user, dialog } = await openNewUnit()
+        await waitFor(() => expect(within(dialog).getByRole("button", { name: "Añadir alojamiento" })).toBeEnabled())
+        await user.type(within(dialog).getByLabelText(/Nombre del alojamiento/), "Suite 304")
+        await user.click(within(dialog).getByRole("combobox", { name: /Categoría/ }))
+        await user.click(await screen.findByRole("option", { name: "Suite" }))
+        await user.type(within(dialog).getByLabelText(/Correo de contacto/), "suite@mirador.co")
+        await user.click(within(dialog).getByRole("tab", { name: "Operación" }))
+        await user.type(within(dialog).getByLabelText("ID de la cerradura en TTLock"), "99")
+        await user.click(within(dialog).getByRole("tab", { name: "General" }))
+        await user.click(within(dialog).getByRole("button", { name: "Añadir alojamiento" }))
+
+        // Vuelve sola a Operación, marca el campo y lo enfoca (está al final de la pestaña).
+        const lockId = await within(dialog).findByLabelText("ID de la cerradura en TTLock")
+        await waitFor(() => expect(lockId).toHaveAttribute("aria-invalid", "true"))
+        await waitFor(() => expect(lockId).toHaveFocus())
+        expect(within(dialog).getByText("El ID de la cerradura debe ser al menos 1.")).toBeInTheDocument()
+        expect(mocks.toastError).toHaveBeenCalledWith("Revisa la cerradura de la habitación", expect.anything())
+    })
+
+    it("si el mismo 422 trae otros campos, el aviso los lista todos (no solo la cerradura)", async () => {
+        mocks.createListing.mockRejectedValue(new ApiError(422, {
+            message: "Datos inválidos.",
+            errors: { "extra.lockId": ["El ID de la cerradura debe ser al menos 1."], contactPhone: ["El teléfono no es válido."] },
+        }))
+        const { user, dialog } = await openNewUnit()
+        await waitFor(() => expect(within(dialog).getByRole("button", { name: "Añadir alojamiento" })).toBeEnabled())
+        await user.type(within(dialog).getByLabelText(/Nombre del alojamiento/), "Suite 304")
+        await user.click(within(dialog).getByRole("combobox", { name: /Categoría/ }))
+        await user.click(await screen.findByRole("option", { name: "Suite" }))
+        await user.type(within(dialog).getByLabelText(/Correo de contacto/), "suite@mirador.co")
+        await user.click(within(dialog).getByRole("button", { name: "Añadir alojamiento" }))
+        await waitFor(() => expect(mocks.toastError).toHaveBeenCalled())
+        const description = String(mocks.toastError.mock.calls.at(-1)?.[1]?.description ?? "")
+        expect(description).toContain("El teléfono no es válido.")
+        expect(within(dialog).getByLabelText("ID de la cerradura en TTLock")).toHaveAttribute("aria-invalid", "true")
+    })
+
+    it("una habitación de un PMS muestra su categoría como dato de solo lectura; una manual no", async () => {
+        const user = userEvent.setup()
+        render(
+            <Wrapper units={[
+                { uuid: "r-304", name: "Suite Junior · 304", isActive: true, pmsCategory: { externalId: "33017", name: "Suite Junior" }, extra: { lockId: 555 } },
+                { uuid: "m-1", name: "Cabaña", isActive: true, pmsCategory: null },
+            ]}><PropertiesUnits /></Wrapper>,
+        )
+        await user.click(screen.getByRole("button", { name: "Suite Junior · 304" }))
+        let dialog = await screen.findByRole("dialog", { name: "Editar alojamiento" })
+        expect(within(dialog).getByText("Categoría en el PMS")).toBeInTheDocument()
+        expect(within(dialog).getByText("Suite Junior")).toBeInTheDocument()
+        await user.click(within(dialog).getByRole("tab", { name: "Operación" }))
+        // El id guardado (número en el GET) se ve en el campo.
+        expect(within(dialog).getByLabelText("ID de la cerradura en TTLock")).toHaveValue("555")
+        await user.keyboard("{Escape}")
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+
+        await user.click(screen.getByRole("button", { name: "Cabaña" }))
+        dialog = await screen.findByRole("dialog", { name: "Editar alojamiento" })
+        expect(within(dialog).queryByText("Categoría en el PMS")).toBeNull()
     })
 })

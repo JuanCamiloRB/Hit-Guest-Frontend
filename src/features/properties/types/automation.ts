@@ -381,6 +381,8 @@ export interface ParameterFieldSchema {
   arrayItemSchema?: ParameterFieldSchema[]
   /** For type "string_array": the input type of each scalar item (e.g. "email"). */
   itemType?: "text" | "email"
+  /** Ayuda bajo el campo, propia del esquema. Una pista que pase quien lo pinta manda sobre esta. */
+  hint?: string
 }
 
 /** A provider option shown in the UI for an automation order */

@@ -43,7 +43,7 @@ import { useSearchParams } from "next/navigation"
 import { useCallback, useMemo, useState, useEffect, useRef } from "react"
 import { SwitchField } from "@/components/ui/switch-field"
 import { toast } from "sonner"
-import { notifyError } from "@/lib/notify-error"
+import { fieldErrorMessage, notifyError } from "@/lib/notify-error"
 import { catalogService, CatalogOption } from "@/features/auth/services/catalog-service"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { listingsService } from "../services/listings-service"
@@ -96,6 +96,31 @@ import { FeedbackBanner } from "@/components/ui/feedback-banner"
 import { LoadingState } from "@/components/ui/loading-state"
 import { EmptyState } from "@/components/ui/empty-state"
 import { FieldError, FieldHint } from "@/components/ui/form"
+import { ReadOnlyField } from "@/components/ui/read-only-field"
+import { Heading } from "@/components/ui/heading"
+import { readPmsCategory, pmsCategoryLabel } from "../lib/pms-category"
+
+/** `extra.lockId` / `extra.lockName` (nota backend 2026-12-07 §2): el GET los trae como número y texto. */
+type RoomLockFields = { lockId?: string | number | null; lockName?: string | null }
+type UnitExtraDefaults = {
+    currency: string
+    picturesUrl: string[]
+    bedRoom: number
+    bathRoom: number
+    rooms: number
+    maxOccupancy: number
+    minNights: number
+    maxNights: number
+    checkIn: string
+    checkOut: string
+    wifiDetails: { network: string; password: string }
+    amenities: number[]
+    cancellationPolicy: string
+    inheritAmenities: boolean
+    inheritWifi: boolean
+    inheritSchedule: boolean
+    inheritPolicies: boolean
+}
 
 const defaultUnit = {
     name: "",
@@ -126,7 +151,9 @@ const defaultUnit = {
         inheritWifi: true,
         inheritSchedule: true,
         inheritPolicies: true,
-    },
+        // La cerradura de la habitación NO lleva valor por omisión: una clave
+        // presente y vacía significa «la borró» y viaja como `null` (listing-payload).
+    } as UnitExtraDefaults & RoomLockFields,
     price: "",
 }
 
@@ -165,6 +192,11 @@ const FALLBACK_CURRENCIES = [
 ]
 
 /** Nombre para mostrar de un alojamiento: nombre, si no su número interno. */
+/** El valor de un campo de la cerradura en un input controlado (puede venir número del GET). */
+function lockFieldText(value: unknown): string {
+    return typeof value === "number" ? String(value) : typeof value === "string" ? value : ""
+}
+
 function unitDisplayName(unit: { name?: string; internalName?: string; internal_name?: string }, fallback: string): string {
     return unit.name || unit.internalName || unit.internal_name || fallback
 }
@@ -271,6 +303,18 @@ export function PropertiesUnits() {
     // externa decía "Revisa la pestaña General" — un rodeo de texto para algo
     // que la UI puede hacer sola.
     const [activeTab, setActiveTab] = useState<UnitFormTab | "automations">("general")
+    // Campo a enfocar tras un 422 del guardado. Espera a que termine el guardado:
+    // mientras dura, «Guardar cambios» está deshabilitado y el diálogo le devuelve
+    // el foco al habilitarse, así que un foco inmediato se perdía.
+    const [pendingFocus, setPendingFocus] = useState<string | null>(null)
+    useEffect(() => {
+        if (!pendingFocus || isSavingUnit) return
+        const frame = requestAnimationFrame(() => {
+            document.getElementById(pendingFocus)?.focus()
+            setPendingFocus(null)
+        })
+        return () => cancelAnimationFrame(frame)
+    }, [pendingFocus, isSavingUnit, activeTab])
     // Errores por fila: los de completitud local y los que el backend atribuyó
     // (422) conviven — el mensaje del servidor llega ya localizado y manda.
     const hasServerIdentifierErrors = Object.keys(serverIdentifierErrors).length > 0
@@ -332,6 +376,9 @@ export function PropertiesUnits() {
             })
         return () => { active = false }
     }, [])
+
+    // Solo lectura: la categoría del PMS de la habitación que se edita (nota backend 2026-12-07 §1).
+    const unitCategory = readPmsCategory(unitForm)
 
     const handleOpenAddDialog = () => {
         setUnitForm(propertyInactive
@@ -607,7 +654,24 @@ export function PropertiesUnits() {
                 const identifierErrors = err instanceof ApiError
                     ? readExternalIdentifierServerErrors(err.errors)
                     : []
-                if (identifierErrors.length > 0) {
+                // 422 de la cerradura (nota backend 2026-12-07 §2): bajo su campo,
+                // en la pestaña Operación, con el mensaje del backend tal cual.
+                const lockErrors = Object.fromEntries(([
+                    ["lockId", fieldErrorMessage(err, "extra.lockId", "extra.lock_id", "lockId")],
+                    ["lockName", fieldErrorMessage(err, "extra.lockName", "extra.lock_name", "lockName")],
+                ] as const).filter(([, message]) => message))
+                if (identifierErrors.length === 0 && Object.keys(lockErrors).length > 0) {
+                    setFieldErrors(lockErrors as Record<string, string>)
+                    setActiveTab("amenities")
+                    // El bloque está al final de Operación: sin el foco, el error queda fuera de la vista.
+                    setPendingFocus(Object.keys(lockErrors)[0])
+                    // Si el mismo 422 trae otros campos, el toast los lista todos (no solo la cerradura).
+                    const others = err instanceof ApiError && err.errors
+                        ? Object.keys(err.errors).filter((key) => !/^(extra\.)?lock_?(id|name)$/i.test(key))
+                        : []
+                    if (others.length > 0) notifyError(err, "No se pudo guardar el alojamiento.")
+                    else toast.error("Revisa la cerradura de la habitación", { description: Object.values(lockErrors)[0] as string })
+                } else if (identifierErrors.length > 0) {
                     const byRow: Record<number, { sourcePmsId?: string; externalId?: string }> = {}
                     for (const serverError of identifierErrors) {
                         const slot = serverError.field === "sourcePmsId" ? "sourcePmsId" : "externalId"
@@ -877,6 +941,14 @@ export function PropertiesUnits() {
                                                     <FieldError role="alert">{fieldErrors.internalName}</FieldError>
                                                 </div>
                                             </div>
+
+                                            {unitCategory && (
+                                                <ReadOnlyField
+                                                    label="Categoría en el PMS"
+                                                    value={pmsCategoryLabel(unitCategory)}
+                                                    hint="Viene del PMS y no se edita aquí. Agrupa las habitaciones de la misma categoría."
+                                                />
+                                            )}
 
                                             <div className="grid gap-2 border-t border-rule pt-4">
                                                 <div className="space-y-0.5">
@@ -1166,6 +1238,48 @@ export function PropertiesUnits() {
                                                     )
                                                 )}
                                             </div>
+
+                                            {/* La puerta de ESTA habitación (nota backend 2026-12-07 §2). Las
+                                                comunes van en la automatización TTLock de la propiedad. */}
+                                            <section aria-labelledby="unit-lock-title" className="space-y-3">
+                                                <div className="space-y-1">
+                                                    <Heading level={3} size="subsection" id="unit-lock-title">Cerradura de la habitación</Heading>
+                                                    <p className="text-xs text-ink-3">
+                                                        La puerta de este alojamiento en TTLock. Las puertas comunes (edificio, zonas comunes) se configuran en la automatización TTLock de la propiedad.
+                                                    </p>
+                                                </div>
+                                                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                                    <div className="grid gap-2">
+                                                        <Label htmlFor="lockId">ID de la cerradura en TTLock</Label>
+                                                        <Input
+                                                            id="lockId"
+                                                            inputMode="numeric"
+                                                            autoComplete="off"
+                                                            placeholder="Ej. 123456"
+                                                            aria-invalid={!!fieldErrors.lockId}
+                                                            aria-describedby={fieldErrors.lockId ? "lockId-error" : undefined}
+                                                            value={lockFieldText(unitForm.extra.lockId)}
+                                                            onChange={(e) => setUnitForm({ ...unitForm, extra: { ...unitForm.extra, lockId: e.target.value } })}
+                                                        />
+                                                        <FieldError id="lockId-error" role="alert">{fieldErrors.lockId}</FieldError>
+                                                    </div>
+                                                    <div className="grid gap-2">
+                                                        <Label htmlFor="lockName">Nombre de la puerta</Label>
+                                                        <Input
+                                                            id="lockName"
+                                                            autoComplete="off"
+                                                            maxLength={UNIT_LIMITS.lockName}
+                                                            placeholder={unitForm.name ? unitForm.name : "Opcional"}
+                                                            aria-invalid={!!fieldErrors.lockName}
+                                                            aria-describedby={fieldErrors.lockName ? "lockName-error" : "lockName-hint"}
+                                                            value={lockFieldText(unitForm.extra.lockName)}
+                                                            onChange={(e) => setUnitForm({ ...unitForm, extra: { ...unitForm.extra, lockName: e.target.value } })}
+                                                        />
+                                                        <FieldHint id="lockName-hint">Opcional. Sin él se usa el nombre del alojamiento.</FieldHint>
+                                                        <FieldError id="lockName-error" role="alert">{fieldErrors.lockName}</FieldError>
+                                                    </div>
+                                                </div>
+                                            </section>
                                         </TabsContent>
 
                                         <TabsContent value="rooms" className="space-y-6">

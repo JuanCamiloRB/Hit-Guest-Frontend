@@ -5,6 +5,7 @@
  * are available, and what parameters are needed for configuration.
  */
 
+import { OVERRIDE_LOCKS_HINT, OVERRIDE_LOCKS_LABEL } from "../lib/ttlock-locks"
 import {
     Shield,
     FileText,
@@ -200,15 +201,12 @@ export const AUTOMATION_DEFINITIONS: AutomationDefinition[] = [
                 ],
             },
         ],
-        // NOTE: Only lock_id can be overridden per-listing (credentials shared at property level)
+        // Solo marca que la unidad admite override (`supportsListingOverride`):
+        // los campos que se pintan salen de `getOverrideFieldSchema`. Desde la
+        // nota backend 2026-12-07 §3, las cerraduras del override SE SUMAN a
+        // las de la propiedad (antes iba un `lock_id` suelto que las reemplazaba).
         listingOverrideSchema: [
-            {
-                key: "lock_id",
-                label: "ID de Cerradura de esta Unidad",
-                type: "text" as const,
-                required: false,
-                placeholder: "345678",
-            },
+            { key: "locks", label: OVERRIDE_LOCKS_LABEL, type: "array" as const, required: false },
         ],
     },
 
@@ -557,8 +555,17 @@ export function getProviderParamSchema(slug: string | null | undefined): Paramet
  * that value from the property automation). Empty array = not overridable.
  */
 export function getOverrideFieldSchema(slug: string | null | undefined): ParameterFieldSchema[] {
-    const base = PROVIDER_PARAM_SCHEMAS[normalizeSlug(slug)] ?? []
-    return base.map((f) => ({ ...f, required: false }))
+    const key = normalizeSlug(slug)
+    const base = PROVIDER_PARAM_SCHEMAS[key] ?? []
+    return base.map((f) => {
+        // TTLock: las cerraduras del override se SUMAN a las de la propiedad
+        // (nota backend 2026-12-07 §3). Con el mismo rótulo «Cerraduras» el PM
+        // creería que reemplaza las comunes y quitaría la puerta del edificio.
+        if (key === "ttlock" && f.key === "locks") {
+            return { ...f, required: false, label: OVERRIDE_LOCKS_LABEL, hint: OVERRIDE_LOCKS_HINT }
+        }
+        return { ...f, required: false }
+    })
 }
 
 /**

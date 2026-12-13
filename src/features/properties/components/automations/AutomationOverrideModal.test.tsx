@@ -755,3 +755,42 @@ describe("AutomationOverrideModal — SIRE: las credenciales se piden una vez (n
         expect(mocks.updateListingOverride).not.toHaveBeenCalled()
     })
 })
+
+describe("AutomationOverrideModal — TTLock: las cerraduras del override se suman (nota backend 2026-12-07 §3)", () => {
+    const ttlock = withCredentials("ttlock-row", "ttlock", {
+        username: "u", password: "p", client_id: "c", client_secret: "s",
+        locks: [{ lock_id: 1, name: "Entrada edificio", type: "building_entrance" }],
+    })
+    const props = { propertyAutomations: [ttlock], lockedPropertyAutomationUuid: "ttlock-row" }
+
+    it("dice que son cerraduras ADICIONALES y que se suman a las comunes", () => {
+        renderModal(props)
+        expect(screen.getByText("Cerraduras adicionales de este alojamiento")).toBeInTheDocument()
+        expect(screen.getByText(/Se suman a las cerraduras comunes de la propiedad/)).toBeInTheDocument()
+        expect(screen.queryByText(/^Cerraduras$/)).not.toBeInTheDocument()
+    })
+
+    it("un 422 en una cerradura (`parameters.locks.0.lock_id`) se muestra junto a la lista, no como toast", async () => {
+        mocks.createListingOverride.mockRejectedValue(new ApiError(422, {
+            message: "El ID de la cerradura debe ser un número entero.",
+            errors: { "parameters.locks.0.lock_id": ["El ID de la cerradura debe ser un número entero."] },
+        }))
+        renderModal(props)
+        const user = userEvent.setup()
+        await user.click(screen.getByRole("button", { name: /Agregar Cerraduras adicionales/ }))
+        await user.type(screen.getByLabelText(/ID Cerradura/), "12a")
+        await user.type(screen.getByLabelText(/^Nombre/), "Suite 304")
+        await user.click(screen.getByRole("button", { name: "Guardar" }))
+        const error = await screen.findByText("Elemento 1: El ID de la cerradura debe ser un número entero.")
+        expect(mocks.toast.error).not.toHaveBeenCalled()
+        // Ligado a la lista, anunciado, y el foco va al primer campo (no a la papelera).
+        const group = screen.getByRole("group", { name: "Cerraduras adicionales de este alojamiento" })
+        expect(group).toHaveAttribute("aria-invalid", "true")
+        expect(group).toHaveAttribute("aria-describedby", expect.stringContaining(error.id))
+        expect(error).toHaveAttribute("role", "alert")
+        await waitFor(() => expect(screen.getByLabelText(/ID Cerradura/)).toHaveFocus())
+        expect(mocks.createListingOverride).toHaveBeenCalledWith(expect.objectContaining({
+            parameters: expect.objectContaining({ locks: [expect.objectContaining({ lock_id: "12a", name: "Suite 304" })] }),
+        }))
+    })
+})

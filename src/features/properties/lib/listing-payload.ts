@@ -25,6 +25,47 @@ export interface ListingDraft {
         checkIn?: unknown
         checkOut?: unknown
         cancellationPolicy?: unknown
+        lockId?: unknown
+        lockName?: unknown
+    }
+}
+
+/**
+ * La cerradura de la habitación (`extra.lockId` + `extra.lockName`, nota
+ * backend 2026-12-07 §2). `lockId` es el id numérico de TTLock (entero ≥ 1) y
+ * `lockName` es opcional (sin él, el backend usa el nombre del alojamiento).
+ *
+ * - Clave ausente o `null` (lo que trae el GET sin cerradura) = no viaja nada:
+ *   un guardado que no toca la cerradura no la menciona.
+ * - Texto vacío = el PM vació el campo: viaja `null`. ⚠️ Sin verificar
+ *   si el PUT mezcla o reemplaza `extra`; con `null` el borrado vale en los dos
+ *   casos, y si el backend no aceptara `null` respondería un 422 visible en vez
+ *   de dejar la cerradura vieja en silencio.
+ * - Un texto que no es un entero viaja tal cual: la validación del formulario
+ *   lo frena antes y, si no, el 422 del backend lo dice.
+ */
+/** Un entero de dígitos que `Number` representa sin redondear (un id de más de 15 dígitos cambiaría). */
+export function isSafeLockId(text: string): boolean {
+    return /^\d+$/.test(text) && Number.isSafeInteger(Number(text))
+}
+
+function applyRoomLock(extra: Record<string, unknown>): void {
+    const raw = extra.lockId
+    if (raw === undefined || raw === null) {
+        delete extra.lockId
+        delete extra.lockName
+        return
+    }
+    const text = typeof raw === "number" ? String(raw) : typeof raw === "string" ? raw.trim() : ""
+    if (!text) {
+        extra.lockId = null
+        extra.lockName = null
+        return
+    }
+    extra.lockId = isSafeLockId(text) ? Number(text) : text
+    if ("lockName" in extra) {
+        const name = typeof extra.lockName === "string" ? extra.lockName.trim() : ""
+        extra.lockName = name || null
     }
 }
 
@@ -86,6 +127,7 @@ export function toListingPayload(propertyUuid: string, draft: ListingDraft): Lis
     // separadores que la reserva (`lib/amount-text`); lo ilegible sigue siendo 0.
     const price = typeof draft.price === "number" ? draft.price : parseAmountText(String(draft.price ?? ""))
     persistedExtra.startPrice = price !== null && Number.isFinite(price) ? price : 0
+    applyRoomLock(persistedExtra)
 
     return {
         propertyUuid,

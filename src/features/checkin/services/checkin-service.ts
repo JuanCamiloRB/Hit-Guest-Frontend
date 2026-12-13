@@ -32,6 +32,7 @@ import {
 import { getVerificationToken, touchVerificationToken } from "../lib/verification-token"
 import { normalizeVerificationResult } from "../lib/verification-result"
 import { assertRenderablePortal } from "../lib/portal-payload"
+import { readAccessCodes } from "../lib/access-codes"
 import { selectReservationDocuments, type ContractDocumentResolution } from "../lib/reservation-documents"
 import {
     normalizeFailedFields,
@@ -298,7 +299,6 @@ export class CheckinService {
         }
         const json = await response.json()
         const portal = json.data || json
-        const rawCodes = portal.smartlockCodes ?? portal.smartlock_codes
 
         // Un 200 sin el shape renderizable se lanza como si fuera un fallo de
         // red: todos los llamadores (post-complete, sondeos, wrappers) ya tienen
@@ -306,15 +306,7 @@ export class CheckinService {
         // /success (incidente 2026-08-20, contratos §3).
         return assertRenderablePortal({
             ...portal,
-            smartlockCodes: Array.isArray(rawCodes)
-                ? rawCodes.map((code: Record<string, unknown>) => ({
-                    name: String(code.name ?? "Acceso"),
-                    type: String(code.type ?? "amenity"),
-                    code: String(code.code ?? ""),
-                    validFrom: String(code.validFrom ?? code.valid_from ?? ""),
-                    validUntil: String(code.validUntil ?? code.valid_until ?? ""),
-                }))
-                : undefined,
+            accessCodes: readAccessCodes(portal),
         } as CheckinPortalResponse)
     }
 

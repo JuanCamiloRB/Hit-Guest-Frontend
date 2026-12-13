@@ -301,3 +301,31 @@ describe("checkinService.getReservationDocuments — pantalla final (reporte y a
         expect(previewCalls(fetchMock)).toBe(0)
     })
 })
+
+describe("checkinService.getPortal — códigos de acceso (nota backend 2026-12-07 §5)", () => {
+    const portalBody = (extra: Record<string, unknown>) => new Response(JSON.stringify({
+        data: {
+            reservation: { uuid: "res-1" },
+            progress: { isFullyCompleted: true },
+            registeredGuests: [],
+            ...extra,
+        },
+    }), { status: 200, headers: { "Content-Type": "application/json" } })
+
+    it("lee `accessCodes` del portal", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(portalBody({
+            accessCodes: [{ name: "Entrada edificio", type: "building_entrance", code: "482915", validFrom: "2026-12-10 00:00:00", validUntil: "2026-12-15 23:59:59" }],
+        })))
+        const portal = await checkinService.getPortal("res-1")
+        expect(portal.accessCodes).toEqual([
+            { name: "Entrada edificio", type: "building_entrance", code: "482915", validFrom: "2026-12-10 00:00:00", validUntil: "2026-12-15 23:59:59" },
+        ])
+    })
+
+    it("sin la lista queda vacía y el portal sigue cargando", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(portalBody({})))
+        const portal = await checkinService.getPortal("res-1")
+        expect(portal.accessCodes).toEqual([])
+        expect(portal.reservation.uuid).toBe("res-1")
+    })
+})

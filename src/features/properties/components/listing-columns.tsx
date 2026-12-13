@@ -13,6 +13,7 @@ import { ToggletipLine, ToggletipTitle } from "@/components/ui/toggletip"
 import { formatMoney } from "@/lib/money"
 import type { ExternalPmsConnection } from "../lib/external-pms-ids"
 import type { PortfolioListing } from "../lib/properties-cache"
+import { pmsCategoryLabel, type PmsCategory } from "../lib/pms-category"
 
 /**
  * Las columnas de un alojamiento, las MISMAS en las dos tablas que los listan:
@@ -38,6 +39,8 @@ export interface ListingTableRow {
     currency: string | null
     /** `[]` = la respuesta afirma que no hay vínculo; `null` = no lo dice. */
     connections: ExternalPmsConnection[] | null
+    /** Categoría del PMS (KunasPMS: «Suite Junior» agrupa 303, 304…); `null` = no tiene. */
+    category: PmsCategory | null
     /** A dónde lleva la fila; `null` = no navega. */
     href: string | null
 }
@@ -60,6 +63,7 @@ export function toListingTableRow(
         pricePerNight: listing.pricePerNight,
         currency: listing.currency,
         connections: listing.connections,
+        category: listing.category,
         href,
     }
 }
@@ -80,6 +84,33 @@ export function connectionName(connection: ExternalPmsConnection): string {
 const TEXT_COLLATOR = new Intl.Collator("es", { sensitivity: "base", numeric: true })
 const byText: SortingFn<ListingTableRow> = (a, b, columnId) =>
     TEXT_COLLATOR.compare(String(a.getValue(columnId) ?? ""), String(b.getValue(columnId) ?? ""))
+
+/**
+ * Las habitaciones de una misma categoría del PMS van juntas (nota backend
+ * 2026-12-07 §1: la API no filtra por categoría, se agrupa en el cliente por
+ * `externalId`). Primero el nombre de la categoría —o el propio, si no tiene—,
+ * luego su id (dos categorías con el mismo nombre no se mezclan) y luego el
+ * nombre del alojamiento.
+ */
+const byCategoryThenName: SortingFn<ListingTableRow> = (a, b) => {
+    const groupName = (row: ListingTableRow) => (row.category ? pmsCategoryLabel(row.category) : row.name)
+    return TEXT_COLLATOR.compare(groupName(a.original), groupName(b.original))
+        || TEXT_COLLATOR.compare(a.original.category?.externalId ?? "", b.original.category?.externalId ?? "")
+        || TEXT_COLLATOR.compare(a.original.name, b.original.name)
+}
+
+/**
+ * Lo que va bajo el nombre: el número interno y la categoría del PMS. La
+ * categoría solo si dice algo nuevo: antes de la división por habitación (y en
+ * la primera habitación, que conserva el nombre) se llama igual que el
+ * alojamiento, y repetirlo era ruido.
+ */
+export function listingSecondary(row: Pick<ListingTableRow, "name" | "number" | "category">): string | undefined {
+    const label = row.category ? pmsCategoryLabel(row.category) : ""
+    const sameAsName = TEXT_COLLATOR.compare(label.trim(), row.name.trim()) === 0
+    const parts = [row.number, label && !sameAsName ? `Categoría: ${label}` : ""].filter(Boolean)
+    return parts.length > 0 ? parts.join(" · ") : undefined
+}
 
 /**
  * El valor de orden de la conexión es el MISMO texto que se ve: ordena
@@ -241,7 +272,7 @@ export function listingColumns({ withProperty, actions, onOpen }: {
         {
             id: "name",
             accessorFn: (row) => row.name,
-            sortingFn: byText,
+            sortingFn: byCategoryThenName,
             header: "Alojamiento",
             // Fija al desplazar la tabla de lado, como el huésped en Operaciones.
             meta: { sticky: "left", headerTone: "accent" },
@@ -250,7 +281,7 @@ export function listingColumns({ withProperty, actions, onOpen }: {
                     name={row.original.name || "Sin nombre"}
                     href={row.original.href}
                     onOpen={onOpen ? () => onOpen(row.original) : undefined}
-                    secondary={row.original.number || undefined}
+                    secondary={listingSecondary(row.original)}
                     className={TEXT_COLUMN}
                 />
             ),
@@ -311,7 +342,7 @@ export function ListingMobileRow({ row, actions, onOpen }: { row: ListingTableRo
     return (
         <div className="space-y-2">
             <div className="flex items-start justify-between gap-3">
-                <IdentityCell name={row.name || "Sin nombre"} href={row.href} onOpen={onOpen} secondary={row.number || undefined} />
+                <IdentityCell name={row.name || "Sin nombre"} href={row.href} onOpen={onOpen} secondary={listingSecondary(row)} />
                 <div className="flex shrink-0 items-center gap-2">
                     <ListingStatus status={row.status} />
                     {actions}

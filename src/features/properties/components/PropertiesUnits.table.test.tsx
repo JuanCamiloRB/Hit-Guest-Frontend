@@ -82,3 +82,35 @@ describe("PropertiesUnits — la capacidad es la que declara el backend, no la d
         expect(within(table).getByRole("button", { name: "Capacidad: sin declarar" })).toBeDisabled()
     })
 })
+
+describe("PropertiesUnits — habitaciones de una categoría del PMS (nota backend 2026-12-07 §1)", () => {
+    const cat = (externalId: string, name: string) => ({ externalId, name })
+    const ROOMS = [
+        { uuid: "r-305", name: "Suite Junior · 305", internalName: "", statusRecord: { id: 6 }, extra: {}, pmsCategory: cat("33017", "Suite Junior") },
+        { uuid: "casa", name: "Casa", internalName: "", statusRecord: { id: 6 }, extra: {}, pmsCategory: null },
+        // El PM la renombró con su número: sin agrupar, «304» saldría primero, lejos de su categoría.
+        { uuid: "r-304", name: "304", internalName: "", statusRecord: { id: 6 }, extra: {}, pmsCategory: cat("33017", "Suite Junior") },
+        { uuid: "d-201", name: "Doble · 201", internalName: "D-201", statusRecord: { id: 6 }, extra: {}, pmsCategory: cat("33018", "Doble") },
+    ]
+
+    it("antes de la división, la categoría se llama igual que el alojamiento: no se repite bajo el nombre", async () => {
+        render(<Wrapper units={[{ uuid: "k-1", name: "Suite Junior", internalName: "SJ", statusRecord: { id: 6 }, extra: {}, pmsCategory: cat("33017", "suite junior ") }]}><PropertiesUnits /></Wrapper>)
+        const table = await screen.findByRole("table")
+        const [row] = within(within(table).getAllByRole("rowgroup")[1]).getAllByRole("row")
+        expect(row).toHaveTextContent("SJ")
+        expect(row).not.toHaveTextContent("Categoría")
+    })
+
+    it("bajo el nombre dice la categoría, y ordenar por Alojamiento deja juntas las habitaciones de cada categoría", async () => {
+        render(<Wrapper units={ROOMS}><PropertiesUnits /></Wrapper>)
+        const table = await screen.findByRole("table")
+        const body = () => within(within(table).getAllByRole("rowgroup")[1]).getAllByRole("row")
+        expect(body()[0]).toHaveTextContent("Categoría: Suite Junior")
+        expect(body()[1]).not.toHaveTextContent("Categoría")
+        expect(body()[3]).toHaveTextContent("D-201 · Categoría: Doble")
+
+        await userEvent.setup().click(within(table).getByRole("button", { name: /Alojamiento/ }))
+        await waitFor(() => expect(body().map((row) => within(row).getAllByRole("button")[0].textContent))
+            .toEqual(["Casa", "Doble · 201", "304", "Suite Junior · 305"]))
+    })
+})

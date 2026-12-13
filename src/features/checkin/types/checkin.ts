@@ -3,6 +3,8 @@
  * Aligned with the definitive backend spec.
  */
 
+import type { AccessCode } from "../lib/access-codes"
+
 // ─── Catalog Types ───────────────────────────────────────────────
 
 export interface CatalogItem {
@@ -331,10 +333,11 @@ export interface CheckinPortalResponse {
   /** v4.4: contract signing config + state. Absent on older backends. */
   contract?: PortalContractInfo
   /**
-   * Access codes are only exposed after every guest completes check-in. Older
-   * backends omit this field; the portal remains functional with documents only.
+   * Códigos de acceso (`accessCodes`, nota backend 2026-12-07): vacío hasta que
+   * el check-in de la reserva esté completo y otra vez después de la salida.
+   * Los servicios lo normalizan con `readAccessCodes` (siempre un array).
    */
-  smartlockCodes?: SmartlockCode[]
+  accessCodes?: AccessCode[]
 }
 
 /** Each guest attached to the reservation via pivot */
@@ -969,14 +972,6 @@ export interface VerificationResult {
   reason?: string
 }
 
-// ─── Smartlock (API externa) ─────────────────────────
-export interface SmartlockCode {
-  name: string
-  type: 'building_entrance' | 'unit_entrance' | 'amenity'
-  code: string
-  validFrom: string
-  validUntil: string
-}
 
 // ─── Secondary Guest Token ──────────────────────────
 export interface SecondaryGuestContext {
@@ -997,7 +992,6 @@ export interface CheckinCompletionResponse {
   guestUuid: string
   isCheckinCompleted: boolean
   contractPdfUrl?: string
-  smartlockCodes?: SmartlockCode[]
 }
 
 // ─── Reservation Status (para secundarios) ───────────

@@ -89,6 +89,12 @@ export interface Unit {
     wifiPassword?: string
 }
 
+/** Una habitación de la reserva (`unitListings`, nota backend 2026-12-07 §4). */
+export interface UnitListing {
+    uuid: string
+    name: string
+}
+
 export interface Reservation {
     id: string
     guestName: string
@@ -98,6 +104,12 @@ export interface Reservation {
     propertyName: string
     unitId: string
     unitName: string
+    /**
+     * Las habitaciones de la reserva, la principal primero (`unitListings`, nota
+     * backend 2026-12-07 §4). Más de una = reserva de varias habitaciones.
+     * Vacío si el backend no la trae.
+     */
+    unitListings?: UnitListing[]
     userId?: string
     checkIn: Date
     checkOut: Date

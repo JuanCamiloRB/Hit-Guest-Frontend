@@ -154,6 +154,27 @@ export function fieldErrorMessage(error: unknown, ...fields: string[]): string |
     return null
 }
 
+/**
+ * El primer error de un elemento de una lista en un 422 (`parameters.locks.1.lock_id`),
+ * con el número del elemento tal como lo muestra el formulario («Elemento 2: …»).
+ * `fieldErrorMessage` solo acepta claves exactas, y un error anidado quedaba en
+ * un toast genérico en vez de junto a la lista.
+ */
+export function listItemErrorMessage(error: unknown, field: string, itemLabel = "Elemento"): string | null {
+    const e = error && typeof error === "object" ? error as Record<string, unknown> : null
+    if (!e || e.status !== 422) return null
+    const errors = e.errors
+    if (!errors || typeof errors !== "object" || Array.isArray(errors)) return null
+    const pattern = new RegExp(`^${field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.(\\d+)(?:\\.|$)`)
+    for (const [key, messages] of Object.entries(errors as Record<string, unknown>)) {
+        const match = pattern.exec(key)
+        if (match && Array.isArray(messages) && typeof messages[0] === "string") {
+            return `${itemLabel} ${Number(match[1]) + 1}: ${messages[0]}`
+        }
+    }
+    return null
+}
+
 /** Extracts just the localized message (no toast) — for inline display. */
 export function getErrorMessage(error: unknown, fallback = DEFAULT_FALLBACK): string {
     return normalizeApiError(error, fallback).message

@@ -41,6 +41,8 @@ export const UNIT_LIMITS = {
     contactEmail: 60,
     /** `contact_phone`: máx 60 caracteres. */
     contactPhone: 60,
+    /** `extra.lockName`: máx 120 caracteres (nota backend 2026-12-07 §2). */
+    lockName: 120,
 } as const
 
 /** Mínimo que ya exigía el modal antes de esta validación; se conserva. */
@@ -69,6 +71,8 @@ export interface UnitFormValues {
         maxOccupancy?: string | number | null
         bedRoom?: string | number | null
         bathRoom?: string | number | null
+        lockId?: unknown
+        lockName?: unknown
     } | null
 }
 
@@ -188,6 +192,19 @@ export function validateUnitForm(form: UnitFormValues): UnitFieldError[] {
                 tab: field === "maxOccupancy" ? "general" : "rooms",
             })
         }
+    }
+
+    // Cerradura de la habitación (nota backend 2026-12-07 §2): el id de TTLock
+    // es un entero ≥ 1; el nombre es opcional, pero sin id no significa nada.
+    const lockIdText = text(typeof form.extra?.lockId === "number" ? String(form.extra.lockId) : form.extra?.lockId as string | null | undefined)
+    const lockNameText = text(form.extra?.lockName as string | null | undefined)
+    if (lockIdText && !(/^\d+$/.test(lockIdText) && Number.isSafeInteger(Number(lockIdText)) && Number(lockIdText) >= 1)) {
+        errors.push({ field: "lockId", message: "El ID de la cerradura es el número que le da TTLock, por ejemplo 123456.", tab: "amenities" })
+    } else if (!lockIdText && lockNameText) {
+        errors.push({ field: "lockId", message: "Escribe el ID de la cerradura o borra su nombre.", tab: "amenities" })
+    }
+    if (lockNameText.length > UNIT_LIMITS.lockName) {
+        errors.push({ field: "lockName", message: `El nombre de la puerta no puede superar ${UNIT_LIMITS.lockName} caracteres.`, tab: "amenities" })
     }
 
     return errors

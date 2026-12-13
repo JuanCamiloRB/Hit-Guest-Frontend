@@ -261,6 +261,20 @@ describe("ReservationsList — la lista compartida", () => {
         expect(mocks.list).toHaveBeenCalledTimes(2)
     })
 
+    it("buscar una habitación que no es la principal encuentra la reserva de varias habitaciones (nota backend 2026-12-07 §4)", async () => {
+        mocks.list.mockResolvedValueOnce([{
+            ...reservation,
+            unitName: "Suite Junior · 304",
+            unitListings: [{ uuid: "a", name: "Suite Junior · 304" }, { uuid: "b", name: "Suite Junior · 305" }],
+        }])
+        render(<ReservationsList />)
+        expect(await screen.findByTestId("row-count")).toHaveTextContent("1")
+        fireEvent.change(screen.getByPlaceholderText(/Buscar huésped/), { target: { value: "305" } })
+        expect(screen.getByTestId("row-count")).toHaveTextContent("1")
+        fireEvent.change(screen.getByPlaceholderText(/Buscar huésped/), { target: { value: "306" } })
+        expect(screen.getByTestId("row-count")).toHaveTextContent("0")
+    })
+
     it("sin reservas dice «Todavía no hay reservas»; con filtros sin coincidencias, «Sin resultados» y Limpiar filtros", async () => {
         mocks.list.mockResolvedValueOnce([])
         const { unmount } = render(<ReservationsList />)

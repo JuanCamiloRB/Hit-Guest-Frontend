@@ -36,7 +36,8 @@ interface Props {
     hiddenSecret?: { hint: string | null }
 }
 
-export function ParameterField({ schema, value, onChange, error, hint, hiddenSecret }: Props) {
+export function ParameterField({ schema, value, onChange, error, hint: hintProp, hiddenSecret }: Props) {
+    const hint = hintProp ?? schema.hint
     const generatedId = useId()
     const inputId = `${generatedId}-input`
     const hintId = `${generatedId}-hint`
@@ -70,9 +71,12 @@ export function ParameterField({ schema, value, onChange, error, hint, hiddenSec
             onChange(items.map((item, idx) => idx === i ? { ...item, [key]: v } : item))
         }
 
+        // Un grupo con nombre y descripción: la pista y el error (un 422 de un
+        // elemento, «Elemento 2: …») quedan ligados a la lista y el error se anuncia.
+        const labelId = `${generatedId}-label`
         return (
-            <div className="space-y-3">
-                <Label className="text-sm font-semibold text-ink-2">{schema.label}</Label>
+            <div role="group" aria-labelledby={labelId} aria-describedby={describedBy} aria-invalid={error ? true : undefined} className="space-y-3">
+                <Label id={labelId} className="text-sm font-semibold text-ink-2">{schema.label}</Label>
                 {items.map((item, i) => (
                     <Surface key={i} tone="sunk" className="space-y-2 p-3">
                         <div className="flex justify-between items-center">
@@ -103,7 +107,7 @@ export function ParameterField({ schema, value, onChange, error, hint, hiddenSec
                     <Icon icon={Plus} /> Agregar {schema.label}
                 </Button>
                 {hint && <FieldHint id={hintId} compact>{hint}</FieldHint>}
-                <FieldError id={errorId} compact>{error}</FieldError>
+                <FieldError id={errorId} compact role="alert">{error}</FieldError>
             </div>
         )
     }

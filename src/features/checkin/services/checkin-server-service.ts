@@ -1,7 +1,8 @@
 import "server-only"
 
-import type { CheckinPortalResponse, CheckinReservationV4, PortalStatus, SecondaryGateStatus, SmartlockCode } from "../types/checkin"
+import type { CheckinPortalResponse, CheckinReservationV4, PortalStatus, SecondaryGateStatus } from "../types/checkin"
 import { assertRenderablePortal } from "../lib/portal-payload"
+import { readAccessCodes } from "../lib/access-codes"
 
 const API_BASE = (
     process.env.API_URL_GUEST
@@ -35,26 +36,7 @@ export type SecondaryGateResult =
     | { kind: "unavailable" }
 
 function normalizePortal(portal: CheckinPortalResponse & Record<string, unknown>): CheckinPortalResponse {
-    const rawCodes = portal.smartlockCodes ?? portal.smartlock_codes
-    return {
-        ...portal,
-        smartlockCodes: Array.isArray(rawCodes)
-            ? rawCodes.map((raw): SmartlockCode => {
-                const code = raw as Record<string, unknown>
-                const rawType = String(code.type ?? "amenity")
-                const type: SmartlockCode["type"] = rawType === "building_entrance" || rawType === "unit_entrance"
-                    ? rawType
-                    : "amenity"
-                return {
-                    name: String(code.name ?? "Acceso"),
-                    type,
-                    code: String(code.code ?? ""),
-                    validFrom: String(code.validFrom ?? code.valid_from ?? ""),
-                    validUntil: String(code.validUntil ?? code.valid_until ?? ""),
-                }
-            })
-            : undefined,
-    }
+    return { ...portal, accessCodes: readAccessCodes(portal) }
 }
 
 export const checkinServerService = {

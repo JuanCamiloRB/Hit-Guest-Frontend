@@ -134,6 +134,30 @@ describe("validateUnitForm", () => {
     })
 })
 
+describe("validateUnitForm — cerradura de la habitación (nota backend 2026-12-07 §2)", () => {
+    const withLock = (lock: Record<string, unknown>) => ({ ...valid, extra: { ...valid.extra, ...lock } })
+
+    it("sin cerradura, o con un id entero, no hay error", () => {
+        expect(validateUnitForm(withLock({}))).toEqual([])
+        expect(validateUnitForm(withLock({ lockId: "123456", lockName: "Suite 304" }))).toEqual([])
+        expect(validateUnitForm(withLock({ lockId: 123456 }))).toEqual([])
+        expect(validateUnitForm(withLock({ lockId: "", lockName: "" }))).toEqual([])
+    })
+
+    it("un id que no es entero ≥ 1 se marca en la pestaña Operación", () => {
+        for (const lockId of ["12a", "0", "-3", "1.5", "12345678901234567"]) {
+            const errors = validateUnitForm(withLock({ lockId }))
+            expect(errors).toEqual([{ field: "lockId", message: expect.stringContaining("TTLock"), tab: "amenities" }])
+        }
+    })
+
+    it("un nombre sin id se marca en el id; un nombre de más de 120 se marca en el nombre", () => {
+        expect(fields(withLock({ lockName: "Suite 304" }))).toEqual(["lockId"])
+        expect(fields(withLock({ lockId: "1", lockName: "x".repeat(UNIT_LIMITS.lockName + 1) }))).toEqual(["lockName"])
+        expect(UNIT_LIMITS.lockName).toBe(120)
+    })
+})
+
 describe("toFieldErrorMap", () => {
     it("indexa por campo para pintar el error bajo su input", () => {
         const map = toFieldErrorMap(validateUnitForm({ ...valid, contactEmail: "" }))

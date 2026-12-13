@@ -219,7 +219,8 @@ export default function ReservationsList() {
                 if (!isWithinInterval(d, { start: rangeStart, end: rangeEnd })) return false
             }
             if (!q) return true
-            return [r.guestName, r.propertyName, r.unitName, r.email, r.id]
+            // Con varias habitaciones, buscar «305» encuentra la reserva aunque sea la segunda.
+            return [r.guestName, r.propertyName, r.unitName, ...(r.unitListings ?? []).map((unit) => unit.name), r.email, r.id]
                 .filter(Boolean)
                 .some((v) => String(v).toLowerCase().includes(q))
         })

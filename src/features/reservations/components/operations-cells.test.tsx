@@ -242,3 +242,23 @@ describe("Operaciones — automatización apagada en la propiedad de la reserva"
         expect(tra).toHaveAttribute("data-tone", "none")
     })
 })
+
+describe("Operaciones — reserva de varias habitaciones (nota backend 2026-12-07 §4)", () => {
+    const MULTI: Reservation = {
+        ...ROW,
+        unitName: "Suite Junior · 304",
+        unitListings: [{ uuid: "a", name: "Suite Junior · 304" }, { uuid: "b", name: "Suite Junior · 305" }],
+    }
+
+    it("la fila dice la habitación principal y cuántas más, en escritorio y en móvil", () => {
+        renderTable([MULTI])
+        expect(screen.getByText(/\(\+1 habitación\)/)).toBeInTheDocument()
+        render(<ReservationMobileRow reservation={MULTI} />)
+        expect(screen.getAllByText(/Suite Junior · 304 \(\+1 habitación\)/).length).toBeGreaterThan(0)
+    })
+
+    it("con una sola habitación no agrega nada", () => {
+        renderTable([{ ...ROW, unitListings: [{ uuid: "u1", name: "Penthouse" }] }])
+        expect(screen.queryByText(/habitaci/)).toBeNull()
+    })
+})
