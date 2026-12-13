@@ -9,7 +9,6 @@
 import { ApiError } from "@/types/api"
 
 export interface IntegrationFieldErrors {
-    token?: string
     email?: string
     password?: string
     name?: string
@@ -41,7 +40,6 @@ export function extractFieldErrors(error: unknown): IntegrationFieldErrors {
             : undefined
 
     return {
-        token: firstMessage(map, "token"),
         email: firstMessage(map, "email"),
         password: firstMessage(map, "password"),
         name: firstMessage(map, "name"),
@@ -62,4 +60,14 @@ export function isCredentialError(error: unknown): boolean {
 /** True when the resource doesn't exist (no integration / integration removed). */
 export function isNotFound(error: unknown): boolean {
     return error instanceof ApiError && error.status === 404
+}
+
+/**
+ * True on a 5xx. Nota backend 2026-12-11: sin la configuración del servidor,
+ * `connect` responde 500 con `message: "provider not configured"`. Es un
+ * problema de HIT (soporte recibe una alerta), no del PM, así que ese texto
+ * técnico en inglés no se le muestra: el formulario dice que intente más tarde.
+ */
+export function isServerError(error: unknown): boolean {
+    return error instanceof ApiError && error.status >= 500
 }

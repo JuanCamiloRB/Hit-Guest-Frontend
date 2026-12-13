@@ -14,13 +14,12 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/ui/password-input"
-import { KeyRound } from "lucide-react"
-import { Icon } from "@/components/ui/icon"
 import { notifyError } from "@/lib/notify-error"
 import type { KunasConfigurationPayload } from "../types"
 import {
     extractFieldErrors,
     isCredentialError,
+    isServerError,
     type IntegrationFieldErrors,
 } from "../lib/integration-errors"
 import { Label } from "@/components/ui/label"
@@ -43,9 +42,6 @@ export function KunasCredentialsDialog({ currentEmail, trigger, onSave }: Props)
     const [open, setOpen] = useState(false)
     const [email, setEmail] = useState(currentEmail)
     const [password, setPassword] = useState("")
-    // Token is never returned by the API, so the field starts blank and only
-    // travels in the payload when the PM actually types a new one.
-    const [token, setToken] = useState("")
     const [isSaving, setIsSaving] = useState(false)
     const [errors, setErrors] = useState<IntegrationFieldErrors>({})
 
@@ -54,7 +50,6 @@ export function KunasCredentialsDialog({ currentEmail, trigger, onSave }: Props)
         if (next) {
             setEmail(currentEmail)
             setPassword("")
-            setToken("")
             setErrors({})
         }
         setOpen(next)
@@ -64,18 +59,15 @@ export function KunasCredentialsDialog({ currentEmail, trigger, onSave }: Props)
         setErrors({})
         setIsSaving(true)
         try {
-            const trimmedToken = token.trim()
-            await onSave({
-                email: email.trim(),
-                password,
-                ...(trimmedToken ? { token: trimmedToken } : {}),
-            })
+            await onSave({ email: email.trim(), password })
             toast.success("Credenciales actualizadas")
             setOpen(false)
         } catch (error) {
             const fieldErrors = extractFieldErrors(error)
             setErrors(fieldErrors)
-            if (
+            if (isServerError(error)) {
+                notifyError("No se pudieron actualizar las credenciales. Intenta más tarde.")
+            } else if (
                 !isCredentialError(error) &&
                 !Object.values(fieldErrors).some(Boolean)
             ) {
@@ -95,7 +87,7 @@ export function KunasCredentialsDialog({ currentEmail, trigger, onSave }: Props)
                 <DialogHeader>
                     <DialogTitle>Editar credenciales de KunasPMS</DialogTitle>
                     <DialogDescription>
-                        Actualiza el email, la contraseña o el token de tu cuenta KunasPMS. No
+                        Actualiza el email o la contraseña de tu cuenta KunasPMS. No
                         vuelve a sincronizar tus propiedades.
                     </DialogDescription>
                 </DialogHeader>
@@ -126,20 +118,6 @@ export function KunasCredentialsDialog({ currentEmail, trigger, onSave }: Props)
                             autoComplete="off"
                         />
                         {errors.password && <FieldError>{errors.password}</FieldError>}
-                    </div>
-
-                    <div className="space-y-1.5">
-                        <Label variant="plain" className="flex items-center gap-1.5 text-sm font-semibold text-ink-2">
-                            <Icon icon={KeyRound} className="text-ink-3" />
-                            Token KunasPMS
-                        </Label>
-                        <Input
-                            value={token}
-                            onChange={(e) => setToken(e.target.value)}
-                            placeholder="Dejar en blanco para no cambiarlo"
-                            autoComplete="off"
-                        />
-                        {errors.token && <FieldError>{errors.token}</FieldError>}
                     </div>
                 </div>
 

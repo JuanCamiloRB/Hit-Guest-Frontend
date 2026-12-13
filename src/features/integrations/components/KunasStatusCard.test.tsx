@@ -107,7 +107,7 @@ describe("Integraciones — respuestas sin la integración completa (crash de pr
         mocks.connect.mockResolvedValueOnce(null)
         const { result } = renderHook(() => useKunasIntegration())
         await waitFor(() => expect(result.current.isLoading).toBe(false))
-        await act(async () => { await result.current.connect({ token: "t", email: "a@b.co", password: "x" }) })
+        await act(async () => { await result.current.connect({ email: "a@b.co", password: "x" }) })
         await waitFor(() => expect(mocks.getKunas).toHaveBeenCalledTimes(2))
         expect(result.current.justConnected).toBe(true)
         expect(result.current.integration).toBeNull()
@@ -118,7 +118,7 @@ describe("Integraciones — respuestas sin la integración completa (crash de pr
         mocks.connect.mockResolvedValueOnce(null)
         const { result } = renderHook(() => useKunasIntegration())
         await waitFor(() => expect(result.current.isLoading).toBe(false))
-        await act(async () => { await result.current.connect({ token: "t", email: "a@b.co", password: "x" }) })
+        await act(async () => { await result.current.connect({ email: "a@b.co", password: "x" }) })
         await waitFor(() => expect(result.current.integration?.token).toBe("int-1"))
     })
 
@@ -138,7 +138,6 @@ describe("Integraciones — respuestas sin la integración completa (crash de pr
         render(<KunasIntegrationPanel />)
         await screen.findByRole("button", { name: /Conectar/ })
         await act(async () => {
-            fireEvent.change(screen.getByLabelText(/Token/), { target: { value: "tok" } })
             fireEvent.change(screen.getByLabelText(/Email/), { target: { value: "pm@x.co" } })
             fireEvent.change(screen.getByLabelText(/Contraseña/), { target: { value: "secreto" } })
         })

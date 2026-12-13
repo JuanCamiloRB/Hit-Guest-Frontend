@@ -3120,6 +3120,151 @@ pasando intacto. Los crashes del segmento ahora dejan rastro: `error.tsx` emite
 un beacon a `POST /api/client-error` (log server-side con ruta y user-agent) y
 muestra el `digest` como referencia en pantalla.
 
+### Contrato 2026-12-07: un alojamiento por habitación (KunasPMS) y códigos TTLock (front IMPLEMENTADO 2026-12-10, sin commit)
+
+Plan backend `20261207_alojamiento-por-habitacion-kunaspms.md`, sin migraciones.
+Sale en dos pasos: primero los campos y después la división de los alojamientos
+(la categoría pasa a ser su primera habitación y conserva el nombre; las demás
+nacen como «Suite Junior · 304» con la configuración copiada).
+
+**Leído en vivo el 2026-12-10 (GET con sesión de PM, `guest.hit.tools`):**
+- ✅ `unitListings` viene en las 15 reservas de la primera página, con 1
+  elemento cada una. `extra.unitListingIds` y `extra.smartlockUnits` ya no
+  vienen.
+- ⚠️ Dos reservas con `listing: null` (alojamiento borrado) traen IGUAL 1
+  elemento en `unitListings`, así que la nota no se cumple: «la principal es la
+  misma de `listing`». El front no lo usa para nada que dependa de eso.
+- ✅ `pmsCategory` viene en todos los alojamientos con la forma
+  `{externalId: "<texto>", name}`. Ya trae valor en los 7 de Kunas, ANTES de la
+  división, y su `name` es igual al del alojamiento.
+- ❓ `accessCodes` sin comprobar en vivo: las dos reservas de la propiedad de
+  prueba tienen el portal cerrado (`abandoned`/`cancelled`, que solo traen el
+  estado) y no se abrió el portal de huéspedes reales.
+
+**Cómo quedó en el front:**
+- **Portal.** `lib/access-codes.ts` lee `accessCodes` en los dos servicios
+  (navegador y SSR). ❌ Antes leía `smartlockCodes`, un nombre que el backend
+  nunca mandó.
+  - La vigencia se formatea como texto, sin `new Date()`: es la hora del
+    alojamiento, sin zona.
+  - La tarjeta `AccessCodes` ya no dice «Activo»: el código se ve desde que se
+    completa el check-in, días antes de que abra.
+- **Override de TTLock.** `lock_id` viaja como entero desde `withIntegerLockIds`,
+  en el borde de `automationService` (configure, create, update y los dos del
+  override).
+  - El override rotula «Cerraduras adicionales de este alojamiento».
+  - Un 422 en `parameters.locks.N.campo` se muestra bajo la lista como
+    «Elemento N+1: …» (`listItemErrorMessage`).
+- **Alojamiento.** «Cerradura de la habitación» va en la pestaña Operación.
+  - Vaciar el id (texto vacío) envía `lockId: null` y `lockName: null`.
+  - Si la clave no existe, o vino en `null` en el GET, no viaja nada: un
+    guardado que no toca la cerradura no la menciona. En vivo, ningún
+    alojamiento trae hoy la clave.
+  - ⚠️ Sin verificar que el backend acepte `null`; si no lo acepta, responderá
+    un 422 visible.
+  - Un id de más de 15 dígitos no se convierte a número, porque `Number` lo
+    redondearía a otro id.
+  - El 422 de `extra.lockId`/`extra.lockName` se muestra bajo su campo.
+  - La categoría se muestra como dato de solo lectura y la tabla agrupa por
+    categoría al ordenar por Alojamiento. Bajo el nombre solo aparece si se
+    llama distinto.
+- **Reservas.** La lista muestra «(+N habitación/es)», el detalle tiene un
+  renglón «Habitaciones» con todas y la búsqueda encuentra cualquiera de las
+  habitaciones.
+- No se usan (no hay pantalla que los muestre):
+  - `extra.smartlockCodes` del panel y su `reason`
+    (`lock_without_gateway`, `login_rejected`);
+  - la reserva de Kunas sin habitación asignada (no se importa hasta que se
+    asigna);
+  - el cambio de habitación, que revoca y reemite los códigos sin cobro.
+
+### ✅ Configuración: lo que devuelve la API (GET en vivo con sesión de PM, 2026-12-11)
+
+Se leyó para alinear el prototipo de Configuración. Nada se escribió.
+
+- **`GET /clients/{uuid}`** trae `uuid`, `personTypeId`, `name`, `lastname`,
+  `identificationTypeId`, `identificationNumber`, `email`, `phone`, `address`,
+  `addressDetail`, `city`, `state`, `countryId`, `statusRecordId` y
+  `ownerUserUuid`.
+  - Trae dos claves que ninguna pantalla usa: `checkinLinkSendHour` (`null`) y
+    `checkinLinkSendHourEffective` (`9`). La segunda parece la hora
+    predeterminada de envío del link de check-in.
+  - ❓ Sin documentar. Falta confirmar si `PATCH /clients/{uuid}` acepta
+    `checkinLinkSendHour`, en qué rango y en qué zona horaria.
+  - `logoUrl` no viene cuando no hay logo. `GET /clients/{uuid}/logo` responde
+    405: la ruta solo acepta subir y borrar.
+- **Catálogos.**
+  - `person_type`: 1 Persona, 2 Empresa.
+  - `/catalogs/identification-types`, con los nombres tal cual: 3 Cédula
+    Ciudadanía, 4 Cédula Extranjería, 40 Pasaporte, 844 Registro Civil de
+    Nacimiento, 41 Permiso Especial de Permanencia, 42 Permiso por Protección
+    Temporal, 843 Tarjeta de Identidad, 5 NIT.
+- **`GET /users`** pagina en el servidor con `{data, links, meta}`, 15 por
+  página.
+  - Cada usuario trae `uuid`, `clientUuid`, `clientName`, `name`, `email`,
+    `locale`, `isAccountOwner`, `canAccessSupportConsole`,
+    `canManageSupportAgents`, `createdAt` y `updatedAt`. No trae el rol.
+  - Con la sesión de agente HIT: `total` 24 usuarios de 12 cuentas distintas.
+  - ⚠️ Errores del front: `UserManagement` solo lee la primera página (muestra
+    15 de 24). Además, `canDelete` no compara `clientUuid`, así que ofrece
+    «Eliminar» en miembros de OTRAS cuentas.
+  - ❓ Sin verificar qué hace `DELETE /users/{uuid}` sobre un usuario de otra
+    cuenta; no se probó porque es una escritura.
+- **`GET /billing/balance`** devuelve `{balance, currency,
+  trialCreditUnderReview}`. ❓ `trialCreditUnderReview` no tiene
+  documentación ni uso en el front.
+- **`GET /billing/packages`** devuelve `{packages: [{amount, label,
+  description}], minimumCustom, currency}`.
+  - Los paquetes son 10, 25, 50 y 100, con `minimumCustom` 10.
+  - `label` llega como «$10» y `description` como «10 USD credits», en inglés.
+    El front puede armar su propio texto a partir de `amount`.
+- **`GET /kunas-pms/integration`** responde 404 cuando la cuenta no tiene la
+  integración.
+- **`GET /ical/feeds`** devuelve `data: []` cuando no hay calendarios.
+
+### ⚠️ Contrato 2026-12-11: conectar KunasPMS ya no pide el token (front SIN implementar; NO verificado por curl)
+
+Plan backend `20261211_token-kunas-en-variable-de-entorno.md`. El token de
+Kunas es de HIT, igual para todos los clientes; el backend lo toma de su
+configuración. El PM solo aporta su usuario y su contraseña de Kunas.
+
+- **`POST /kunas-pms/connect`**: cuerpo `{email, password, name?}`. Si llega
+  `token`, se ignora: no se usa para el login ni se guarda. Por eso el front
+  puede salir cuando quiera, sin despliegue coordinado.
+  - Respuestas: 202 si conecta, 401 con `errors.credentials` si Kunas rechaza
+    el usuario o la contraseña.
+  - Caso nuevo: **500** con `message: "provider not configured"` cuando falta
+    la configuración del servidor. Es problema de HIT (soporte recibe una
+    alerta), no del PM. ⚠️ Hoy `notifyError` muestra el `message` de un 500
+    tal cual, así que el PM leería ese texto en inglés.
+- **`parameters.token` deja de venir** en la respuesta de `connect`,
+  `GET /kunas-pms/integration`, `PATCH /kunas-pms/configuration`,
+  `GET /integrations` y `GET /integrations/{token}`. `parameters.email` y
+  `parameters.password` siguen igual (solo para el dueño, §Q3 de arriba). El
+  `token` de la RAÍZ (id de la integración en HIT, con el que se arma
+  `/integrations/{token}`) sigue y no cambia.
+- **`PATCH /integrations/{token}`** de Kunas: si se manda `parameters.token`,
+  se descarta sin error.
+- **`PATCH /kunas-pms/configuration`**: sigue recibiendo `email` y `password`.
+  La nota no dice qué pasa con un `token` en ese cuerpo.
+- **Qué toca en el front** (revisado el 2026-12-14, sin cambiar nada):
+  - `KunasConnectForm.tsx`: el campo «Token KunasPMS» es obligatorio y bloquea
+    «Conectar» si está vacío; se envía `token`.
+  - `KunasCredentialsDialog.tsx`: un campo opcional «Token KunasPMS» y la
+    descripción «…el email, la contraseña o el token…»; manda `token` a
+    `/configuration` si se escribe.
+  - `types/index.ts`: `KunasConnectPayload.token` (obligatorio),
+    `KunasConfigurationPayload.token` e `IntegrationParameters.token`.
+  - `lib/integration-errors.ts`: `IntegrationFieldErrors.token`.
+  - Pruebas que mandan `token` en `connect`: `KunasStatusCard.test.tsx`
+    (líneas 110, 121 y 141) e `integrations-service.test.ts:116`.
+  - Ninguna pantalla muestra ni precarga `parameters.token`.
+- **Qué se rompe si se asume mal:** quitar el campo antes de que el backend
+  despliegue haría fallar la conexión (hoy el token es obligatorio). La nota
+  dice que el backend ya lo ignora, pero falta confirmarlo en producción.
+  Confundir `parameters.token` con el `token` de la raíz rompería activar,
+  pausar y desconectar (precedente: `PATCH /integrations/undefined → 404`).
+
 ---
 
 ## 4. Reglas que se derivan de todo lo anterior
@@ -3159,7 +3304,21 @@ muestra el `digest` como referencia en pantalla.
   confirmar el límite real de las rutas del PM (`curl` con token:
   `curl -s -D - -o /dev/null "$API/reservations" "${H[@]}" | grep -i ratelimit`).
 
-- **⚠️ Forma de `GET /billing/transactions` (anotado 2026-11-12, SIN curl).**
+- **✅ CONFIRMADO 2026-12-11 (GET en vivo con sesión de PM): el historial de
+  Facturación pierde los movimientos.** `GET /billing/transactions?page=1`
+  responde el paginado clásico `{data: [...], links, meta}` (`per_page` 20).
+  La cuenta de prueba tiene 1 movimiento: «Crédito de bienvenida», `type:
+  "credit"`, `source: "trial"`, `status: "completed"`, del 2026-09-02. La
+  pantalla, en cambio, dice «Aún no hay transacciones», que es exactamente el
+  error descrito abajo.
+  - Las claves vienen en camelCase: `uuid`, `type`, `amount`, `balanceAfter`,
+    `description`, `source`, `paymentGateway`, `status` y `createdAt`
+    (ISO con zona horaria).
+  - ⚠️ `amount` y `balanceAfter` llegan como TEXTO con cuatro decimales
+    (`"10.0000"`).
+  - Pendiente: arreglar el servicio en el front; no hace falta nada del backend.
+
+- **Forma de `GET /billing/transactions` (anotado 2026-11-12, la hipótesis que se confirmó arriba).**
   `apiClient.request()` devuelve `body.data` cuando el cuerpo tiene la clave
   `data` (`src/lib/api-client.ts`, «Support both { data: T }…»). Después,
   `billingService.getTransactions()` vuelve a leer `res.data` y `res.meta`. Si el

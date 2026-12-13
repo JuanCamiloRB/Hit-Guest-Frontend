@@ -6,13 +6,14 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/ui/password-input"
-import { KeyRound, Mail, Lock, Tag, Plug } from "lucide-react"
+import { Mail, Lock, Tag, Plug } from "lucide-react"
 import { Icon } from "@/components/ui/icon"
 import { notifyError } from "@/lib/notify-error"
 import type { KunasConnectPayload } from "../types"
 import {
     extractFieldErrors,
     isCredentialError,
+    isServerError,
     type IntegrationFieldErrors,
 } from "../lib/integration-errors"
 import { Label } from "@/components/ui/label"
@@ -24,9 +25,12 @@ interface Props {
     onConnect: (payload: KunasConnectPayload) => Promise<void>
 }
 
-/** First-connection form (state: no integration → 404). */
+/**
+ * First-connection form (state: no integration → 404). Without the KunasPMS
+ * token since the backend note of 2026-12-11: it is HIT's and the backend reads
+ * it from its own config, so the PM only brings email and password.
+ */
 export function KunasConnectForm({ onConnect }: Props) {
-    const [token, setToken] = useState("")
     const [email, setEmail] = useState("")
     const [password, setPassword] = useState("")
     const [name, setName] = useState("")
@@ -39,7 +43,6 @@ export function KunasConnectForm({ onConnect }: Props) {
         setIsSubmitting(true)
         try {
             await onConnect({
-                token: token.trim(),
                 email: email.trim(),
                 password,
                 name: name.trim() || undefined,
@@ -52,8 +55,11 @@ export function KunasConnectForm({ onConnect }: Props) {
             const fieldErrors = extractFieldErrors(error)
             setErrors(fieldErrors)
             // A credential rejection is shown inline; anything without field-level
-            // detail falls back to a toast so the PM still sees the reason.
-            if (!isCredentialError(error) && !hasAnyFieldError(fieldErrors)) {
+            // detail falls back to a toast so the PM still sees the reason. A 5xx
+            // (e.g. "provider not configured") is HIT's problem: no raw English text.
+            if (isServerError(error)) {
+                notifyError(SERVER_ERROR_MESSAGE)
+            } else if (!isCredentialError(error) && !hasAnyFieldError(fieldErrors)) {
                 notifyError(error, "No se pudo conectar con KunasPMS")
             }
         } finally {
@@ -61,7 +67,7 @@ export function KunasConnectForm({ onConnect }: Props) {
         }
     }
 
-    const canSubmit = token.trim() && email.trim() && password && !isSubmitting
+    const canSubmit = email.trim() && password && !isSubmitting
 
     return (
         <form onSubmit={handleSubmit} className="space-y-5 max-w-lg">
@@ -72,20 +78,6 @@ export function KunasConnectForm({ onConnect }: Props) {
             {errors.credentials && (
                 <FeedbackBanner tone="danger" mode="dynamic">{errors.credentials}</FeedbackBanner>
             )}
-
-            <Field
-                label="Token KunasPMS"
-                icon={<Icon icon={KeyRound} />}
-                required
-                error={errors.token}
-            >
-                <Input
-                    value={token}
-                    onChange={(e) => setToken(e.target.value)}
-                    placeholder="Token entregado por KunasPMS"
-                    autoComplete="off"
-                />
-            </Field>
 
             <Field label="Email" icon={<Icon icon={Mail} />} required error={errors.email}>
                 <Input
@@ -121,6 +113,8 @@ export function KunasConnectForm({ onConnect }: Props) {
         </form>
     )
 }
+
+const SERVER_ERROR_MESSAGE = "No se pudo conectar con KunasPMS. Intenta más tarde."
 
 function hasAnyFieldError(errors: IntegrationFieldErrors): boolean {
     return Object.values(errors).some(Boolean)

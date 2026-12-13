@@ -113,6 +113,6 @@ describe("readIntegration — la respuesta se lee en el borde (crash de producci
     it("connect: un 202 sin la integración devuelve null para que el hook la pida", async () => {
         const { apiClient } = await import("@/lib/api-client")
         vi.mocked(apiClient.post).mockResolvedValueOnce({ message: "Sincronización iniciada" })
-        expect(await integrationsService.connect({ token: "t", email: "a@b.co", password: "x" })).toBeNull()
+        expect(await integrationsService.connect({ email: "a@b.co", password: "x" })).toBeNull()
     })
 })

@@ -5,9 +5,10 @@
  * `apiClient` unwraps the `{ data }` envelope, so these types describe the inner
  * object directly.
  *
- * Security note: `token` (root) is HIT's internal id and `parameters.token` is
- * the provider token — neither is shown to the PM. `parameters.password` is
- * never returned. See the API contract for details.
+ * Security note: `token` (root) is HIT's internal id and is never shown to the
+ * PM. Since the backend note of 2026-12-11 the KunasPMS provider token belongs
+ * to HIT (server config): the API no longer asks for it, stores it or returns
+ * it in `parameters`. See the API contract for details.
  */
 
 import type { CredentialsStatus } from "@/lib/credentials-rejection"
@@ -28,8 +29,6 @@ export interface PmsProperty {
 }
 
 export interface IntegrationParameters {
-    /** Provider token (internal — do not surface to the PM). */
-    token?: string
     /** The KunasPMS account email — safe to display. */
     email?: string
     /** Properties synced from the PMS; `[]` until the async sync completes. */
@@ -54,8 +53,8 @@ export interface Integration {
     /**
      * HIT internal identifier, and the id used to address this integration in
      * `/integrations/{id}` — the route takes this alphanumeric token in place of
-     * the numeric id. NOT `parameters.token`, which is the KunasPMS provider
-     * key. Neither is ever surfaced to the PM.
+     * the numeric id. Never surfaced to the PM. (The old `parameters.token`, the
+     * KunasPMS provider key, no longer comes back since 2026-12-11.)
      */
     token: string
     providerId: number
@@ -78,9 +77,12 @@ export interface Integration {
 
 // ─── Payloads ──────────────────────────────────────────────────────────────
 
-/** POST /kunas-pms/connect */
+/**
+ * POST /kunas-pms/connect. Without `token` since the backend note of
+ * 2026-12-11: the KunasPMS token is HIT's and the backend reads it from its own
+ * config. The PM only brings their KunasPMS email and password.
+ */
 export interface KunasConnectPayload {
-    token: string
     email: string
     password: string
     /** Optional descriptive name (default "KunasPMS"). */
@@ -91,11 +93,6 @@ export interface KunasConnectPayload {
 export interface KunasConfigurationPayload {
     email: string
     password: string
-    /**
-     * Optional new provider token. Omitted when the PM leaves the field blank
-     * (keeps the current token). Requires backend support on /configuration.
-     */
-    token?: string
 }
 
 // ─── Derived helpers ─────────────────────────────────────────────────────────
