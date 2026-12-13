@@ -37,6 +37,13 @@ describe("Select — un valor que llega antes que su opción no se vacía solo",
         expect(screen.getByRole("combobox", { name: "Opción" })).toHaveTextContent("BRAVO")
     })
 
+    it("el disparador y su valor pueden achicarse a su columna (min-w-0): un texto largo no lo saca de ella", () => {
+        render(<Field value="alfa" items={["alfa"]} onChange={vi.fn()} />)
+        const trigger = screen.getByRole("combobox", { name: "Opción" })
+        expect(trigger).toHaveClass("min-w-0")
+        expect(trigger.className).toContain("*:data-[slot=select-value]:min-w-0")
+    })
+
     it("una elección real sigue llegando a onValueChange", async () => {
         const { default: userEvent } = await import("@testing-library/user-event")
         const user = userEvent.setup()

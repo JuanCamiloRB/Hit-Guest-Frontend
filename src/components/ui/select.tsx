@@ -46,9 +46,15 @@ function SelectValue({
  * foco). La comparten `SelectTrigger` y `Combobox`: una sola fuente, para que un
  * cambio del sistema llegue a los dos (precedente: `SearchableSelect`, hecho a
  * mano, se quedó con el borde viejo cuando cambió el token).
+ *
+ * `min-w-0` en el disparador y en su valor: sin él, un texto largo (sin saltos
+ * de línea) fijaba el ancho mínimo del disparador y lo sacaba de su columna.
+ * Precedente (2026-12-14): en «Editar reserva», «Casa Veranera Guatapé ·
+ * VERANERA · Inactivo» hacía medir 363 px al selector de «Alojamiento», en una
+ * columna de 312, y lo montaba 36 px sobre «Canal de reserva».
  */
 export const selectTriggerClasses =
-  "border-input text-ink data-[placeholder]:text-ink-3 [&_svg:not([class*='text-'])]:text-ink-3 [&:not([aria-invalid=true],:focus):enabled]:hover:border-primary disabled:bg-sunk disabled:text-ink-3 disabled:shadow-none disabled:[&_svg:not([class*='text-'])]:text-ink-4 focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-danger/20 dark:aria-invalid:ring-danger/40 aria-invalid:border-danger dark:bg-input/30 dark:hover:bg-input/50 flex w-fit items-center justify-between gap-2 rounded-md border bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs transition-[color,box-shadow,border-color] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed h-10 data-[size=sm]:h-8 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+  "border-input text-ink data-[placeholder]:text-ink-3 [&_svg:not([class*='text-'])]:text-ink-3 [&:not([aria-invalid=true],:focus):enabled]:hover:border-primary disabled:bg-sunk disabled:text-ink-3 disabled:shadow-none disabled:[&_svg:not([class*='text-'])]:text-ink-4 focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-danger/20 dark:aria-invalid:ring-danger/40 aria-invalid:border-danger dark:bg-input/30 dark:hover:bg-input/50 flex w-fit min-w-0 items-center justify-between gap-2 rounded-md border bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs transition-[color,box-shadow,border-color] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed h-10 data-[size=sm]:h-8 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
 
 function SelectTrigger({
   className,

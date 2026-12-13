@@ -1273,6 +1273,26 @@ así que `usePropertyTypeLabel` trata un catálogo vacío como fallo y NO lo gua
 la carga terminada y vacía. **El incidente de Kunas sigue abierto** hasta ver el
 payload real con el curl de arriba.
 
+✅ **Verificado en vivo el 2026-12-14 (GET con sesión de agente HIT, nada
+escrito): el import de KunasPMS crea las propiedades como Hotel. El arreglo es
+del backend.**
+- «Casa Veranera Guatapé», importada el 2026-12-11, llega con `propertyType:
+  {id: 102, name: "Hotel"}`. El front muestra el dato tal cual.
+- De las 46 propiedades con `pmsIdentifiers[].sourcePmsId === 134` (Kunas),
+  34 son Hotel. Entre ellas están «Casa Roma», « Villa Vacacional en San Luis»,
+  «Cabañas en Santiago de Tolú» y varios «Loft». Las demás son Casa o
+  Apartamento, probablemente porque alguien las editó después.
+  ⇒ El import pone 102 por defecto en vez de mapear el tipo de Kunas o dejarlo
+  `null`. Con `null`, el front ya diría «Sin tipo» y obligaría a elegir uno.
+- **Fotos:** viven en `extra.picturesUrl` (la portada es la primera) y el
+  alojamiento trae `thumbnailUrl`. Esta propiedad llegó con `picturesUrl: []`
+  y un `thumbnailUrl` vacío en su único alojamiento. Otras 7 de Kunas tampoco
+  tienen fotos, mientras la mayoría trae entre 1 y 147. Desde el front no se
+  puede saber si Kunas no tiene fotos de esa propiedad o si el import falló. Hay
+  que preguntarle al backend.
+- Para repetirlo: dentro de la página, `fetch('/api/guest/properties?page=N')`
+  recorriendo `meta.last_page` y filtrando por `sourcePmsId === 134`.
+
 ### ❌ `extra.currency` de un Listing NO persiste — el backend la descarta en silencio
 
 ✅ **Verificado por curl el 2026-09-03** (cuenta de prueba, propiedad y listing

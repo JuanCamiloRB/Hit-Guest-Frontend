@@ -126,9 +126,12 @@ export function StaySection({
                                 <SelectContent>
                                     {listings.map((l) => {
                                         const tag = statusTag(l.status, false)
+                                        // El nombre se corta con «…» y el estado queda siempre a la
+                                        // vista: un nombre largo no puede esconder que está inactivo.
                                         return (
                                             <SelectItem key={l.uuid} value={l.uuid} disabled={!!tag && !isOriginal("listingId", l.uuid)}>
-                                                {l.name}{tag && <>{" "}<span className="text-xs text-ink-3">· {tag}</span></>}
+                                                <span className="min-w-0 truncate">{l.name}</span>
+                                                {tag && <>{" "}<span className="shrink-0 text-xs text-ink-3">· {tag}</span></>}
                                             </SelectItem>
                                         )
                                     })}
