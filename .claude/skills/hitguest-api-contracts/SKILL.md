@@ -1292,6 +1292,12 @@ del backend.**
   que preguntarle al backend.
 - Para repetirlo: dentro de la página, `fetch('/api/guest/properties?page=N')`
   recorriendo `meta.last_page` y filtrando por `sourcePmsId === 134`.
+- ✅ **`GET /properties` pagina en el servidor** (`{data, meta: {last_page}}`):
+  51 propiedades llegaron en 4 páginas. `propertiesService.list()` leía solo la
+  primera, así que el formulario de reservas no veía las demás. «Editar
+  reserva» abría con «Propiedad» vacía y «Nueva reserva» no las ofrecía. Desde
+  el 2026-12-14 recorre todas las páginas, y si una falla, falla la carga
+  entera (`properties-service.list.test.ts`).
 
 ### ❌ `extra.currency` de un Listing NO persiste — el backend la descarta en silencio
 

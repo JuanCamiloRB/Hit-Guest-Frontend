@@ -26,6 +26,9 @@ export function extractPicturesUrl(property: PropertyApiResponse): string[] {
     return property.extra?.picturesUrl ?? property.extra?.pictures_url ?? []
 }
 
+/** Tope de páginas de `GET /properties` que lee `list()` (seguridad ante un `meta` roto). */
+const LIST_MAX_PAGES = 50
+
 /** Payload exacto del alta manual; exportado para fijar que no elige automations. */
 export function buildPropertyCreatePayload(data: PropertyFormData): PropertyApiPayload {
     return formDataToApiPayload(data)
@@ -53,20 +56,32 @@ class PropertiesService {
     }
 
     // ── LIST ──
+    /**
+     * TODAS las propiedades de la cuenta. `GET /properties` pagina en el servidor
+     * (`{data, meta: {last_page}}`), así que se recorren las páginas. Antes se leía
+     * solo la primera: con más propiedades de las que caben en ella, «Editar
+     * reserva» abría con «Propiedad» vacía y «Nueva reserva» no ofrecía las
+     * demás (observado 2026-12-14 con 51 propiedades).
+     *
+     * Si una página falla, falla todo: una lista parcial dejaría una reserva sin
+     * su propiedad sin decir por qué. `MAX_PAGES` es solo un tope de seguridad.
+     */
     async list(): Promise<PropertyApiResponse[]> {
         const url = `${API_BASE}/properties`
+        const all: PropertyApiResponse[] = []
 
         try {
-            const response = await apiClient.get<any>(url)
-            
-            // Handle different response structures (unwrapping .data if present)
-            if (response?.data && Array.isArray(response.data)) {
-                return response.data
-            } else if (Array.isArray(response)) {
-                return response
+            for (let page = 1; page <= LIST_MAX_PAGES; page++) {
+                const response = await apiClient.get<unknown>(`${url}?page=${page}`, { unwrapData: false })
+                // Respuesta sin envoltorio (un arreglo suelto): no hay más páginas.
+                if (Array.isArray(response)) return [...all, ...(response as PropertyApiResponse[])]
+                const body = response && typeof response === "object" ? response as { data?: unknown; meta?: { last_page?: unknown } } : {}
+                if (Array.isArray(body.data)) all.push(...(body.data as PropertyApiResponse[]))
+                const lastPage = Number(body.meta?.last_page ?? 1)
+                if (!Number.isFinite(lastPage) || page >= lastPage) break
             }
-            return []
-        } catch (error: any) {
+            return all
+        } catch (error: unknown) {
             console.error("[PropertiesService] List error:", error)
             throw error
         }
