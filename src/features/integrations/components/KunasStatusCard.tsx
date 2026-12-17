@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Pause, Play, Pencil, Unplug, Mail, Building2, KeyRound } from "lucide-react"
@@ -10,15 +10,20 @@ import { isActive as computeIsActive, type Integration, type KunasConfigurationP
 import { KunasCredentialsDialog } from "./KunasCredentialsDialog"
 import { KunasDisconnectDialog } from "./KunasDisconnectDialog"
 import { StatusPill } from "@/components/ui/status-pill"
-import { Heading } from "@/components/ui/heading"
-import { Surface } from "@/components/ui/card"
-import { RefreshIndicator } from "@/components/ui/loading-state"
+import { FeedbackBanner } from "@/components/ui/feedback-banner"
 import { CredentialsRejectedNotice } from "@/components/shared/credentials-rejected-notice"
+import { KunasCard } from "./KunasCard"
 
 interface Props {
     integration: Integration
-    /** True right after connecting — lets us show "Sincronizando…" for an empty list. */
-    justConnected: boolean
+    /**
+     * Las propiedades se están importando (después de conectar): en vez de un
+     * conteo que todavía no es el final, «Importando propiedades…». El spinner
+     * no va aquí: lo lleva `importNotice`, para que haya uno solo.
+     */
+    importing: boolean
+    /** El aviso de la importación (`KunasImportNotice`), dentro de la tarjeta. */
+    importNotice?: ReactNode
     onSetActive: (active: boolean) => Promise<void>
     onUpdateCredentials: (payload: KunasConfigurationPayload) => Promise<void>
     onDisconnect: () => Promise<void>
@@ -27,7 +32,8 @@ interface Props {
 /** Connected panel — renders both the active (8) and inactive (10) states. */
 export function KunasStatusCard({
     integration,
-    justConnected,
+    importing,
+    importNotice,
     onSetActive,
     onUpdateCredentials,
     onDisconnect,
@@ -38,8 +44,7 @@ export function KunasStatusCard({
     // porque una tarjeta que revienta tumba toda la pantalla.
     const parameters = integration.parameters ?? {}
     const email = parameters.email ?? "—"
-    const properties = parameters.pmsProperties ?? []
-    const isSyncing = properties.length === 0 && justConnected
+    const synced = (parameters.pmsProperties ?? []).length
 
     async function handleToggle() {
         setIsToggling(true)
@@ -53,82 +58,79 @@ export function KunasStatusCard({
         }
     }
 
+    const notices = importNotice || integration.credentialsStatus || !active
+
     return (
-        <Surface className="max-w-lg">
-            {/* Header: title + status badge */}
-            <div className="flex items-center justify-between border-b border-rule px-5 py-4">
-                <Heading level={3}>Kunas PMS</Heading>
-                <StatusPill tone={active ? "success" : "warning"}>{active ? "Activa" : "Inactiva"}</StatusPill>
-            </div>
+        <KunasCard
+            status={<StatusPill tone={active ? "success" : "warning"}>{active ? "Activa" : "Inactiva"}</StatusPill>}
+            summary={
+                <span className="flex flex-wrap items-center gap-x-5 gap-y-1">
+                    <span className="inline-flex min-w-0 items-center gap-1.5">
+                        <Icon icon={Mail} className="text-ink-3" />
+                        <span className="truncate font-medium text-ink" title={email}>{email}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                        <Icon icon={Building2} className="text-ink-3" />
+                        {importing ? (
+                            "Importando propiedades…"
+                        ) : (
+                            <span>
+                                <span className="font-semibold text-ink">{synced}</span>{" "}
+                                {synced === 1 ? "propiedad sincronizada" : "propiedades sincronizadas"}
+                            </span>
+                        )}
+                    </span>
+                </span>
+            }
+            actions={
+                <>
+                    {/* Un solo diálogo, siempre montado: si viviera dentro del aviso, al
+                        guardar (que levanta la pausa y quita el aviso) se desmontaba
+                        abierto y el foco caía al body. Con la pausa, el mismo botón
+                        dice qué hacer. */}
+                    <KunasCredentialsDialog
+                        currentEmail={parameters.email ?? ""}
+                        onSave={onUpdateCredentials}
+                        trigger={
+                            <Button variant="outline" size="sm">
+                                {integration.credentialsStatus
+                                    ? <><Icon icon={KeyRound} /> Actualizar credenciales</>
+                                    : <><Icon icon={Pencil} /> Editar credenciales</>}
+                            </Button>
+                        }
+                    />
 
-            {/* Body: account + sync info */}
-            <div className="space-y-3 px-5 py-4">
-                <div className="flex items-center gap-2 text-sm text-ink-2">
-                    <Icon icon={Mail} className="text-ink-3" />
-                    <span className="font-medium text-ink">{email}</span>
-                </div>
-                <div className="flex items-center gap-2 text-sm text-ink-2">
-                    <Icon icon={Building2} className="text-ink-3" />
-                    {isSyncing ? (
-                        <RefreshIndicator active label="Sincronizando…" />
-                    ) : (
-                        <span>
-                            Propiedades sincronizadas:{" "}
-                            <span className="font-bold text-ink">{properties.length}</span>
-                        </span>
+                    <Button variant="outline" size="sm" onClick={handleToggle} loading={isToggling}>
+                        <Icon icon={active ? Pause : Play} />
+                        {active ? "Pausar" : "Activar"}
+                    </Button>
+
+                    <KunasDisconnectDialog
+                        onConfirm={onDisconnect}
+                        trigger={
+                            <Button variant="ghost-destructive" size="sm">
+                                <Icon icon={Unplug} /> Desconectar
+                            </Button>
+                        }
+                    />
+                </>
+            }
+        >
+            {notices && (
+                <>
+                    {importNotice}
+                    {/* Nota backend 2026-11-11: KunasPMS rechazó las credenciales y la
+                        integración está en pausa hasta volver a guardarlas. */}
+                    {integration.credentialsStatus && (
+                        <CredentialsRejectedNotice status={integration.credentialsStatus} density="default" />
                     )}
-                </div>
-                {/* Nota backend 2026-11-11: KunasPMS rechazó las credenciales y la
-                    integración está en pausa hasta volver a guardarlas. */}
-                {integration.credentialsStatus && (
-                    <CredentialsRejectedNotice status={integration.credentialsStatus} density="default" />
-                )}
-                {!active && (
-                    <p className="text-sm text-warning">
-                        Integración pausada — los webhooks de KunasPMS se rechazan mientras esté inactiva.
-                    </p>
-                )}
-            </div>
-
-            {/* Actions */}
-            <div className="flex flex-wrap items-center gap-2 border-t border-rule px-5 py-4">
-                {/* Un solo diálogo, siempre montado: si viviera dentro del aviso, al
-                    guardar (que levanta la pausa y quita el aviso) se desmontaba
-                    abierto y el foco caía al body. Con la pausa, el mismo botón
-                    dice qué hacer. */}
-                <KunasCredentialsDialog
-                    currentEmail={parameters.email ?? ""}
-                    onSave={onUpdateCredentials}
-                    trigger={
-                        <Button variant="outline" size="sm">
-                            {integration.credentialsStatus
-                                ? <><Icon icon={KeyRound} /> Actualizar credenciales</>
-                                : <><Icon icon={Pencil} /> Editar credenciales</>}
-                        </Button>
-                    }
-                />
-
-                <Button variant="outline" size="sm" onClick={handleToggle} loading={isToggling}>
-                    {active ? (
-                        <Icon icon={Pause} />
-                    ) : (
-                        <Icon icon={Play} />
+                    {!active && (
+                        <FeedbackBanner tone="warning" data-kunas-paused="">
+                            En pausa: mientras esté inactiva, los cambios que envía KunasPMS se rechazan.
+                        </FeedbackBanner>
                     )}
-                    {active ? "Pausar" : "Activar"}
-                </Button>
-
-                <KunasDisconnectDialog
-                    onConfirm={onDisconnect}
-                    trigger={
-                        <Button
-                            variant="ghost-destructive"
-                            size="sm"
-                        >
-                            <Icon icon={Unplug} /> Desconectar
-                        </Button>
-                    }
-                />
-            </div>
-        </Surface>
+                </>
+            )}
+        </KunasCard>
     )
 }

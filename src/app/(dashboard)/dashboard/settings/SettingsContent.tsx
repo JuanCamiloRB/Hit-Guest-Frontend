@@ -26,11 +26,12 @@ import { Overline } from "@/components/ui/overline"
 import { Skeleton } from "@/components/ui/skeleton"
 
 const SETTINGS_TABS = [
-    { id: "profile", label: "Mi cuenta", icon: User },
-    { id: "team", label: "Usuarios", icon: Users, adminOnly: true },
-    { id: "integrations", label: "Integraciones", icon: Plug, adminOnly: true },
-    { id: "billing", label: "Facturación", icon: CreditCard, adminOnly: true },
+    { id: "profile", label: "Mi cuenta", hint: "Titular, contacto y logo", group: "Cuenta", icon: User },
+    { id: "team", label: "Usuarios", hint: "Quién entra a la cuenta", group: "Cuenta", icon: Users, adminOnly: true },
+    { id: "integrations", label: "Integraciones", hint: "PMS y canales de venta", group: "Conexiones", icon: Plug, adminOnly: true },
+    { id: "billing", label: "Facturación", hint: "Saldo, recargas y movimientos", group: "Pagos", icon: CreditCard, adminOnly: true },
 ]
+const GROUPS = ["Cuenta", "Conexiones", "Pagos"] as const
 
 export function SettingsContent() {
     const { user, isLoading } = useAuth()
@@ -67,34 +68,46 @@ export function SettingsContent() {
     const filteredTabs = SETTINGS_TABS.filter(tab => !tab.adminOnly || user.isPrincipal)
 
     return (
-        <div className="flex flex-col md:flex-row gap-8 items-start">
-            {/* Vertical Sidebar Navigation */}
-            <aside className="w-full md:w-64 space-y-2 flex-shrink-0">
-                <Overline className="mb-4 px-4">Configuración</Overline>
-                <div className="flex flex-col space-y-1">
-                    {filteredTabs.map((tab) => (
-                        <UnstyledButton
-                            key={tab.id}
-                            onClick={() => setActiveTab(tab.id)}
-                            className={cn(
-                                "flex items-center gap-3 px-4 py-3 text-sm font-medium transition-all duration-200 rounded-xl group relative text-left w-full",
-                                activeTab === tab.id
-                                    ? "bg-card text-primary shadow-sm border border-rule"
-                                    : "text-ink-3 hover:text-ink hover:bg-sunk/50"
-                            )}
-                        >
-                            <Icon icon={tab.icon} className={cn(
-                                "transition-colors",
-                                activeTab === tab.id ? "text-primary" : "text-ink-3 group-hover:text-ink-2"
-                            )} />
-                            <span>{tab.label}</span>
-                            {activeTab === tab.id && (
-                                <div className="absolute right-3 h-1 w-1 rounded-full bg-primary" />
-                            )}
-                        </UnstyledButton>
-                    ))}
+        <div className="flex flex-col gap-6 md:flex-row md:items-start md:gap-8">
+            {/* Secciones: en móvil, pastillas con desplazamiento horizontal; desde
+                md, un menú vertical agrupado con la descripción de cada sección.
+                Un grupo sin secciones visibles (el usuario no principal solo ve
+                «Mi cuenta») no se muestra. */}
+            <nav aria-label="Secciones de configuración" className="w-full min-w-0 md:w-64 md:shrink-0">
+                <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 md:mx-0 md:flex-col md:gap-5 md:overflow-visible md:px-0 md:pb-0">
+                    {GROUPS.map((group) => {
+                        const tabs = filteredTabs.filter((tab) => tab.group === group)
+                        if (tabs.length === 0) return null
+                        return (
+                            <div key={group} className="flex shrink-0 gap-2 md:flex-col md:gap-0.5">
+                                <Overline className="hidden px-3 pb-1.5 md:block">{group}</Overline>
+                                {tabs.map((tab) => {
+                                    const active = activeTab === tab.id
+                                    return (
+                                        <UnstyledButton
+                                            key={tab.id}
+                                            onClick={() => setActiveTab(tab.id)}
+                                            aria-current={active ? "page" : undefined}
+                                            className={cn(
+                                                "flex shrink-0 items-start gap-3 rounded-full border px-3.5 py-2 text-left transition-colors md:w-full md:rounded-lg md:border-transparent md:px-3 md:py-2.5",
+                                                active
+                                                    ? "border-primary/30 bg-primary/10 text-primary"
+                                                    : "border-rule bg-card text-ink-2 hover:bg-sunk hover:text-ink md:bg-transparent",
+                                            )}
+                                        >
+                                            <Icon icon={tab.icon} className="mt-0.5" />
+                                            <span className="min-w-0">
+                                                <span className="block text-sm font-semibold whitespace-nowrap md:whitespace-normal">{tab.label}</span>
+                                                <span className="mt-0.5 hidden text-xs text-ink-3 md:block">{tab.hint}</span>
+                                            </span>
+                                        </UnstyledButton>
+                                    )
+                                })}
+                            </div>
+                        )
+                    })}
                 </div>
-            </aside>
+            </nav>
 
             {/* Content Area. Un <div>: el <main> de la página ya lo pone
                 AdminLayout, y dos regiones principales anidadas confunden a un

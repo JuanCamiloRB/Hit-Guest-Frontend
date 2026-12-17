@@ -47,10 +47,8 @@ export function KunasConnectForm({ onConnect }: Props) {
                 password,
                 name: name.trim() || undefined,
             })
-            toast.success("KunasPMS conectado", {
-                description:
-                    "Sincronización en progreso — tus propiedades y reservas se importarán en breve.",
-            })
+            // Solo la confirmación: la tarjeta ya muestra la importación en curso.
+            toast.success("KunasPMS conectado")
         } catch (error) {
             const fieldErrors = extractFieldErrors(error)
             setErrors(fieldErrors)
@@ -70,46 +68,50 @@ export function KunasConnectForm({ onConnect }: Props) {
     const canSubmit = email.trim() && password && !isSubmitting
 
     return (
-        <form onSubmit={handleSubmit} className="space-y-5 max-w-lg">
-            <p className="text-sm text-ink-3">
-                Conecta tu cuenta de KunasPMS para sincronizar propiedades y reservas.
-            </p>
+        // La introducción va en el encabezado de la tarjeta (`KunasCard`).
+        // Dos columnas según el ancho de la TARJETA, no de la ventana: en
+        // Configuración, entre la barra lateral y el menú de secciones, la
+        // tarjeta puede medir 430 px con la ventana a 1024.
+        <form onSubmit={handleSubmit} className="@container">
+            <div className="grid gap-4 @lg:grid-cols-2">
+                {errors.credentials && (
+                    <FeedbackBanner tone="danger" mode="dynamic" className="@lg:col-span-2">{errors.credentials}</FeedbackBanner>
+                )}
 
-            {errors.credentials && (
-                <FeedbackBanner tone="danger" mode="dynamic">{errors.credentials}</FeedbackBanner>
-            )}
+                <Field label="Email" icon={<Icon icon={Mail} />} required error={errors.email}>
+                    <Input
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="pm@empresa.com"
+                        autoComplete="email"
+                    />
+                </Field>
 
-            <Field label="Email" icon={<Icon icon={Mail} />} required error={errors.email}>
-                <Input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="pm@empresa.com"
-                    autoComplete="email"
-                />
-            </Field>
+                <Field label="Contraseña" icon={<Icon icon={Lock} />} required error={errors.password}>
+                    <PasswordInput
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Contraseña de tu cuenta KunasPMS"
+                        autoComplete="off"
+                    />
+                </Field>
 
-            <Field label="Contraseña" icon={<Icon icon={Lock} />} required error={errors.password}>
-                <PasswordInput
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Contraseña de tu cuenta KunasPMS"
-                    autoComplete="off"
-                />
-            </Field>
+                <Field label="Nombre (opcional)" icon={<Icon icon={Tag} />} error={errors.name}>
+                    <Input
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder="Mi integración Kunas"
+                    />
+                </Field>
 
-            <Field label="Nombre (opcional)" icon={<Icon icon={Tag} />} error={errors.name}>
-                <Input
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Mi integración Kunas"
-                />
-            </Field>
-
-            <Button type="submit" disabled={!canSubmit} loading={isSubmitting}>
-                <Icon icon={Plug} />
-                Conectar KunasPMS
-            </Button>
+                <div className="@lg:col-span-2">
+                    <Button type="submit" disabled={!canSubmit} loading={isSubmitting}>
+                        <Icon icon={Plug} />
+                        Conectar KunasPMS
+                    </Button>
+                </div>
+            </div>
         </form>
     )
 }

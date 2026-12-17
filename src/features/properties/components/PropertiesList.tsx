@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useMemo, useCallback } from "react"
+import { useState, useMemo, useCallback, useEffect } from "react"
 import { Property } from "@/types"
 import { PropertyCard } from "./PropertyCard"
 import { Button } from "@/components/ui/button"
@@ -33,9 +33,15 @@ import { PageHeader } from "@/components/ui/page"
 import { Surface } from "@/components/ui/card"
 import { listingColumns, ListingMobileRow, toListingTableRow, type ListingTableRow } from "./listing-columns"
 import { PendingCheckinLinksDialog } from "./PendingCheckinLinks"
+import { KunasImportNotice } from "@/components/shared/kunas-import-notice"
+import { useKunasImportWatch } from "@/features/integrations/hooks/useKunasImportWatch"
+import { integrationsService } from "@/features/integrations/services/integrations-service"
 
 /** La lista no carga el catálogo de proveedores: la tarifa se dice «puede generar costo». */
 const UNKNOWN_DELIVERY_COSTS = { whatsapp: null, ota_inbox: null }
+
+/** Cuántas propiedades tiene la cuenta ahora; relee la lista (las tarjetas se actualizan). */
+const countProperties = () => propertiesCache.refresh().then((list) => list.length)
 
 export const LISTINGS_PAGE_SIZE = 10
 const LISTINGS_LABEL = { singular: "alojamiento", plural: "alojamientos" }
@@ -80,6 +86,27 @@ export function PropertiesList() {
         refreshLight()
         refreshPortfolio()
     }, [refreshLight, refreshPortfolio])
+
+    // Recién conectado KunasPMS (en esta sesión): las propiedades van llegando.
+    // Contar relee la lista (las tarjetas aparecen solas); con cada cambio se
+    // relee también el portafolio (alojamientos y conteos).
+    const importWatch = useKunasImportWatch(countProperties, refreshPortfolio)
+    const importing = importWatch.phase === "importing"
+
+    // Vacío sin una importación de esta sesión (recargó, otro dispositivo): si
+    // la cuenta tiene KunasPMS conectado, el vacío lo dice. Un fallo al leer la
+    // integración deja el vacío de siempre.
+    const isEmpty = !isLoading && !propertiesFailed && properties.length === 0
+    const [kunasConnected, setKunasConnected] = useState(false)
+    useEffect(() => {
+        if (!isEmpty || importWatch.phase) return
+        let cancelled = false
+        integrationsService.getKunas().then(
+            (integration) => { if (!cancelled) setKunasConnected(integration !== null) },
+            () => {},
+        )
+        return () => { cancelled = true }
+    }, [isEmpty, importWatch.phase])
 
     // Activar o desactivar una propiedad también cambia sus alojamientos en el
     // backend (contrato 2026-10-27: apaga los activos y, al reactivarla, vuelven
@@ -174,6 +201,15 @@ export function PropertiesList() {
                 }
             />
 
+            {(importWatch.phase === "importing" || importWatch.phase === "arrived") && (
+                <KunasImportNotice
+                    phase={importWatch.phase}
+                    imported={importWatch.imported}
+                    context="properties"
+                    onDismiss={importWatch.dismiss}
+                />
+            )}
+
             <Tabs defaultValue="properties" value={activeTab} onValueChange={setActiveTab} className="space-y-6">
                 <Surface className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-2">
                     {/* Pestañas estándar (las de Operaciones): la pantalla solo pone el layout. */}
@@ -254,16 +290,28 @@ export function PropertiesList() {
                         </FeedbackBanner>
                     ) : filteredProperties.length === 0 ? (
                         <Surface dashed>
-                            {properties.length === 0 ? (
+                            {properties.length === 0 && importing ? (
+                                // Se están importando: una espera, no un vacío.
+                                <LoadingState variant="spinner" showLabel label="Cargando tus propiedades desde KunasPMS…" />
+                            ) : properties.length === 0 ? (
                                 <EmptyState
                                     icon={Home}
                                     title="Todavía no tienes propiedades"
-                                    description="Añade tu primera propiedad para empezar a recibir check-ins."
-                                    action={
+                                    description={kunasConnected
+                                        ? "Tienes KunasPMS conectado. Si acabas de conectarlo, tus propiedades pueden tardar unos minutos en llegar."
+                                        : "Añade tu primera propiedad para empezar a recibir check-ins."}
+                                    action={kunasConnected ? (
+                                        <div className="flex flex-wrap justify-center gap-2">
+                                            <Button type="button" variant="outline" size="sm" onClick={retryAll}>Buscar de nuevo</Button>
+                                            <Button asChild size="sm">
+                                                <Link href="/dashboard/properties/new"><Icon icon={Plus} /> Añadir propiedad</Link>
+                                            </Button>
+                                        </div>
+                                    ) : (
                                         <Button asChild size="sm">
                                             <Link href="/dashboard/properties/new"><Icon icon={Plus} /> Añadir propiedad</Link>
                                         </Button>
-                                    }
+                                    )}
                                 />
                             ) : (
                                 <EmptyState

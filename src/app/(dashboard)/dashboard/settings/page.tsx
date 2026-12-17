@@ -12,7 +12,10 @@ export const metadata: Metadata = {
 export default function SettingsPage() {
     return (
         <Page>
-            <PageHeader title="Configuración" />
+            <PageHeader
+                title="Configuración"
+                description="Los datos de tu cuenta, tu equipo y lo que se conecta con HitGuest."
+            />
             <Suspense fallback={
                 <div className="space-y-4">
                     <Skeleton className="h-10 w-75" />

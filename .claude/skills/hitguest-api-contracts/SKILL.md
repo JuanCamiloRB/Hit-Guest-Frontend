@@ -1298,6 +1298,14 @@ del backend.**
   reserva» abría con «Propiedad» vacía y «Nueva reserva» no las ofrecía. Desde
   el 2026-12-14 recorre todas las páginas, y si una falla, falla la carga
   entera (`properties-service.list.test.ts`).
+  - El 2026-12-16 apareció el mismo error en las rutas BFF que alimentan la
+    pantalla de Propiedades: `/api/bff/properties`, `properties-with-listings`
+    y `/api/bff/properties/{uuid}/listings`. Ahora las tres usan
+    `serverFetchAllPages` (`lib/server-api.ts`), que hace una sola petición si
+    la respuesta no trae `meta`.
+  - ⚠️ No está verificado si `/properties/{uuid}/listings` pagina. Un edificio
+    con una habitación por alojamiento (contrato 2026-12-07) puede pasar de 15.
+    `listingsService.listByProperty` (cliente) sigue leyendo una sola página.
 
 ### ❌ `extra.currency` de un Listing NO persiste — el backend la descarta en silencio
 
@@ -3285,6 +3293,22 @@ configuración. El PM solo aporta su usuario y su contraseña de Kunas.
   - Pruebas que mandan `token` en `connect`: `KunasStatusCard.test.tsx`
     (líneas 110, 121 y 141) e `integrations-service.test.ts:116`.
   - Ninguna pantalla muestra ni precarga `parameters.token`.
+- **Importación después de conectar (front 2026-12-16).** El 202 de `connect`
+  arranca la importación en segundo plano; el usuario observó que las
+  propiedades tardan alrededor de un minuto. ⚠️ Ningún endpoint dice
+  «importación terminada». `parameters.pmsProperties` se documenta como `[]`
+  hasta que termina, pero NO está verificado en vivo, así que el front no lo
+  usa como señal. Lo que hace el front (`features/integrations/lib/kunas-import.ts`):
+  - antes de conectar cuenta las propiedades (línea base);
+  - después cuenta cada 5 s lo que llega;
+  - dice «Llegaron N» cuando el número no cambia en 30 s, y «Todavía no llegan»
+    si a los 5 min no llegó ninguna.
+  El estado vive en memoria, separado por cuenta. Si el backend agrega una
+  señal de fin (un estado de la integración, o `pmsProperties` confirmado),
+  reemplaza a la heurística de los 30 s.
+  - Justo después de conectar, `GET /kunas-pms/integration` puede responder 404
+    un rato. Una relectura que reciba ese 404 NO debe borrar la integración que
+    devolvió `connect` (`refetchSilently` en `useKunasIntegration`).
 - **Qué se rompe si se asume mal:** quitar el campo antes de que el backend
   despliegue haría fallar la conexión (hoy el token es obligatorio). La nota
   dice que el backend ya lo ignora, pero falta confirmarlo en producción.

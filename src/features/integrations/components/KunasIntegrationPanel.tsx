@@ -1,17 +1,26 @@
 "use client"
 
-import { AlertTriangle } from "lucide-react"
-import { Icon } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
+import { StatusPill } from "@/components/ui/status-pill"
 import { useKunasIntegration } from "../hooks/useKunasIntegration"
 import { KunasConnectForm } from "./KunasConnectForm"
 import { KunasStatusCard } from "./KunasStatusCard"
+import { KunasCard } from "./KunasCard"
 import { LoadingState } from "@/components/ui/loading-state"
 import { FeedbackBanner } from "@/components/ui/feedback-banner"
+import { KunasImportNotice } from "@/components/shared/kunas-import-notice"
+import { propertiesCache } from "@/features/properties/lib/properties-cache"
+import { useKunasImportWatch } from "../hooks/useKunasImportWatch"
+
+/** Cuántas propiedades tiene la cuenta ahora (de paso, Propiedades queda al día). */
+const countProperties = () => propertiesCache.refresh().then((list) => list.length)
+
+const CONNECT_SUMMARY = "Conecta tu cuenta de KunasPMS para sincronizar propiedades y reservas."
 
 /**
  * Kunas PMS integration screen. Owns the integration state and renders the
- * matching view: connect form (none), or status card (connected active/inactive).
+ * matching view inside one `KunasCard`: loading, load error, connect form
+ * (none), or the connected card (active/inactive).
  */
 export function KunasIntegrationPanel() {
     const {
@@ -20,15 +29,30 @@ export function KunasIntegrationPanel() {
         loadError,
         justConnected,
         refetch,
+        refetchSilently,
         connect,
         updateCredentials,
         setActive,
         disconnect,
     } = useKunasIntegration()
+    // Después de conectar: cuántas propiedades van llegando. Con cada cambio se
+    // relee la integración, para que la tarjeta no diga 0 mientras llegan.
+    const importWatch = useKunasImportWatch(countProperties, refetchSilently)
+    const importNotice = importWatch.phase && (
+        <KunasImportNotice
+            phase={importWatch.phase}
+            imported={importWatch.imported}
+            context="settings"
+            onRetry={importWatch.restart}
+        />
+    )
 
     if (isLoading) {
         return (
-            <LoadingState variant="spinner" />
+            // Sin resumen: todavía no se sabe si hay conexión.
+            <KunasCard>
+                <LoadingState variant="inline" label="Cargando la conexión con KunasPMS…" />
+            </KunasCard>
         )
     }
 
@@ -36,25 +60,35 @@ export function KunasIntegrationPanel() {
     // for real failures (e.g. 500) worth a retry.
     if (loadError) {
         return (
-            <div className="flex flex-col items-center gap-3 py-16 text-center">
-                <Icon icon={AlertTriangle} size="2xl" className="text-warning" />
-                <p className="text-sm text-ink-3">
+            <KunasCard>
+                <FeedbackBanner
+                    tone="danger"
+                    mode="blocking"
+                    action={<Button type="button" variant="outline" size="sm" onClick={refetch}>Reintentar</Button>}
+                >
                     No se pudo cargar el estado de la integración.
-                </p>
-                <Button variant="outline" size="sm" onClick={refetch}>
-                    Reintentar
-                </Button>
-            </div>
+                </FeedbackBanner>
+            </KunasCard>
         )
     }
 
     if (!integration) {
+        // Conectó, pero el GET todavía responde 404 (el backend crea la
+        // integración en segundo plano). El progreso sobrevive a la navegación,
+        // así que al volver a la pestaña también se ve «Conectando» y no el
+        // formulario, que invitaría a conectar otra vez.
+        const importing = importWatch.phase === "importing"
         return (
-            <div className="flex flex-col gap-4">
-                {/* Conectó pero el backend todavía no expone la integración (la
-                    crea en segundo plano): se dice, en vez de volver al formulario
-                    como si nada hubiera pasado. */}
-                {justConnected && (
+            <KunasCard
+                status={justConnected || importing
+                    ? <StatusPill tone="info">Conectando</StatusPill>
+                    : <StatusPill tone="idle">Sin conectar</StatusPill>}
+                summary={CONNECT_SUMMARY}
+            >
+                {importNotice}
+                {/* El aviso de importación ya dice que se está cargando: este
+                    queda para cuando no hay importación que seguir. */}
+                {justConnected && !importNotice && (
                     <FeedbackBanner
                         tone="info"
                         mode="dynamic"
@@ -64,15 +98,16 @@ export function KunasIntegrationPanel() {
                         Puede tardar unos segundos en aparecer. No hace falta volver a conectar.
                     </FeedbackBanner>
                 )}
-                <KunasConnectForm onConnect={connect} />
-            </div>
+                {!importing && <KunasConnectForm onConnect={connect} />}
+            </KunasCard>
         )
     }
 
     return (
         <KunasStatusCard
             integration={integration}
-            justConnected={justConnected}
+            importing={importWatch.phase === "importing"}
+            importNotice={importNotice}
             onSetActive={setActive}
             onUpdateCredentials={updateCredentials}
             onDisconnect={disconnect}
