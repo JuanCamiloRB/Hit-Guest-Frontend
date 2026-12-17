@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { serverFetch } from "@/lib/server-api"
+import { serverFetch, serverFetchAllPages } from "@/lib/server-api"
 
 /**
  * GET /api/bff/properties-with-listings
@@ -22,13 +22,8 @@ export async function GET(req: NextRequest) {
             return NextResponse.json({ error: "No autenticado" }, { status: 401 })
         }
 
-        // 1. Fetch all properties
-        const rawProperties = await serverFetch<any>("/properties", { token, requireUserToken: true })
-        const properties: any[] = Array.isArray(rawProperties)
-            ? rawProperties
-            : Array.isArray(rawProperties?.data)
-              ? rawProperties.data
-              : []
+        // 1. Fetch all properties — every page (`GET /properties` paginates).
+        const properties = await serverFetchAllPages<{ uuid: string } & Record<string, unknown>>("/properties", { token, requireUserToken: true })
 
         // 2. Fetch listings for each property IN PARALLEL (server-side, no CORS)
         const listingsResults = await Promise.allSettled(
@@ -36,13 +31,10 @@ export async function GET(req: NextRequest) {
                 // Nested endpoint scoped to the property. The flat `/listings?property_uuid=`
                 // used an INVALID (snake_case) filter that the backend silently discards,
                 // returning ALL of the account's listings for every property.
-                serverFetch<any>(`/properties/${p.uuid}/listings`, { token, requireUserToken: true })
-                    .then((res) => {
-                        const list = Array.isArray(res)
-                            ? res
-                            : Array.isArray(res?.data)
-                              ? res.data
-                              : []
+                // Todas las páginas: un edificio con una habitación por alojamiento
+                // (KunasPMS, contrato 2026-12-07) puede pasar de una página.
+                serverFetchAllPages<Record<string, unknown>>(`/properties/${p.uuid}/listings`, { token, requireUserToken: true })
+                    .then((list) => {
                         // Tag each listing with its property UUID for easy mapping
                         return list.map((l: any) => ({
                             ...l,

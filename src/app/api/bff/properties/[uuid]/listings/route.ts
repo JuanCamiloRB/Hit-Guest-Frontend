@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { serverFetch } from "@/lib/server-api"
+import { serverFetchAllPages } from "@/lib/server-api"
 
 /**
  * GET /api/bff/properties/[uuid]/listings
@@ -20,19 +20,14 @@ export async function GET(
             return NextResponse.json({ error: "No autenticado" }, { status: 401 })
         }
 
-        const listings = await serverFetch<any>(
+        const list = await serverFetchAllPages<unknown>(
             // Nested endpoint scoped to the property. The flat `/listings?property_uuid=`
             // was an invalid snake_case filter the backend discards → returned everything.
+            // Todas las páginas: un edificio con una habitación por alojamiento puede
+            // pasar de una (sin `meta` es una sola petición).
             `/properties/${uuid}/listings`,
             { token, requireUserToken: true },
         )
-
-        // Normalize response
-        const list = Array.isArray(listings)
-            ? listings
-            : Array.isArray(listings?.data)
-              ? listings.data
-              : []
 
         return NextResponse.json({ data: list })
     } catch (error: any) {

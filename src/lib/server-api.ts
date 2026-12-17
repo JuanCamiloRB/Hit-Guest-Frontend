@@ -44,6 +44,11 @@ export interface ServerFetchOptions {
      * so one account can never see another's data via the app token.
      */
     requireUserToken?: boolean
+    /**
+     * `false` devuelve el cuerpo ENTERO (`{data, meta, …}`). Por omisión se
+     * desenvuelve `data` y se pierde `meta`, que es donde viene la paginación.
+     */
+    unwrapData?: boolean
 }
 
 /**
@@ -98,5 +103,33 @@ export async function serverFetch<T = any>(
     }
 
     // Unwrap { data: T } envelope if present
+    if (opts?.unwrapData === false) return data
     return data?.data !== undefined ? data.data : data
+}
+
+/** Tope de páginas de `serverFetchAllPages` (seguridad ante un `meta` roto). */
+const ALL_PAGES_MAX = 50
+
+/**
+ * TODOS los elementos de una lista que el backend pagina (`{data, meta:
+ * {last_page}}`), página por página. Una respuesta sin `meta` (o un arreglo
+ * suelto) es una sola página: el costo de usarla en una ruta que no pagina es
+ * cero peticiones extra.
+ *
+ * Si una página falla, lanza: una lista parcial se vería como completa.
+ * Precedente (2026-12-14): `/api/bff/properties` y `properties-with-listings`
+ * leían solo la primera página de `GET /properties` (15 de 51 propiedades).
+ */
+export async function serverFetchAllPages<T = unknown>(path: string, opts?: ServerFetchOptions): Promise<T[]> {
+    const all: T[] = []
+    const separator = path.includes("?") ? "&" : "?"
+    for (let page = 1; page <= ALL_PAGES_MAX; page++) {
+        const body = await serverFetch<unknown>(`${path}${separator}page=${page}`, { ...opts, unwrapData: false })
+        if (Array.isArray(body)) return [...all, ...(body as T[])]
+        const envelope = body && typeof body === "object" ? body as { data?: unknown; meta?: { last_page?: unknown } } : {}
+        if (Array.isArray(envelope.data)) all.push(...(envelope.data as T[]))
+        const lastPage = Number(envelope.meta?.last_page ?? 1)
+        if (!Number.isFinite(lastPage) || page >= lastPage) break
+    }
+    return all
 }

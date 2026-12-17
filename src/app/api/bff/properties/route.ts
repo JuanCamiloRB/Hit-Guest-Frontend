@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { serverFetch } from "@/lib/server-api"
+import { serverFetchAllPages } from "@/lib/server-api"
 
 /**
  * GET /api/bff/properties
@@ -18,14 +18,9 @@ export async function GET(req: NextRequest) {
             return NextResponse.json({ error: "No autenticado" }, { status: 401 })
         }
 
-        const properties = await serverFetch<any[]>("/properties", { token, requireUserToken: true })
-
-        // Normalize: API may return paginated { data, meta } or plain array
-        const list = Array.isArray(properties)
-            ? properties
-            : Array.isArray((properties as any)?.data)
-              ? (properties as any).data
-              : []
+        // `GET /properties` pagina: se leen TODAS las páginas (antes solo la
+        // primera, y una cuenta con más propiedades veía solo las primeras 15).
+        const list = await serverFetchAllPages<unknown>("/properties", { token, requireUserToken: true })
 
         return NextResponse.json({ data: list })
     } catch (error: any) {
