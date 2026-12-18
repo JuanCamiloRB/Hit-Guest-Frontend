@@ -244,12 +244,17 @@ function normalizeUserFields(raw: RawPayload): CheckinUserField[] {
         const fieldType: CheckinFieldType = f.type === "number" || f.type === "select" ? f.type : "text"
         const categoryId = f.catalog_category_id ?? f.catalogCategoryId
         const label = f.label ?? f.name
+        // `max` limita el largo de un campo de texto (city_of_residence: 100,
+        // nota backend 2026-12-17). Sin él, el exceso se rechazaba recién al
+        // completar el check-in.
+        const max = fieldType === "text" && typeof f.max === "number" && f.max > 0 ? f.max : undefined
         out.push({
             key: String(f.key),
             type: fieldType,
             required: !!(f.required ?? f.is_required),
             catalogCategoryId: typeof categoryId === "number" ? categoryId : undefined,
             label: typeof label === "string" ? label : undefined,
+            ...(max !== undefined ? { maxLength: max } : {}),
         })
     }
     return out

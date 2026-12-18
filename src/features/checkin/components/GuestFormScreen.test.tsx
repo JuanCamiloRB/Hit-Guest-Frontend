@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -108,5 +108,49 @@ describe("GuestFormScreen — borrador por huésped", () => {
 
         expect(localStorage.getItem(LEGACY)).toBeNull()
         expect(screen.queryByDisplayValue("Ada")).toBeNull()
+    })
+})
+
+describe("GuestFormScreen — ciudad de residencia para TRA (nota backend 2026-12-17)", () => {
+    const DRAFT_KEY = "checkin-guest-form-res-1-g-main"
+
+    beforeEach(() => {
+        localStorage.clear()
+        vi.spyOn(console, "error").mockImplementation(() => {})
+        vi.spyOn(console, "warn").mockImplementation(() => {})
+        mocks.guestUuid = "g-main"
+        mocks.isMain = true
+        mocks.getPortal.mockResolvedValue(portalFor("g-main", true))
+        mocks.getGuestFormSchema.mockResolvedValue({
+            // `cityOfResidence` también en el schema fijo: sin el arreglo salían
+            // dos «Ciudad de residencia».
+            requiredFields: ["name", "lastname"], optionalFields: ["cityOfResidence", "nationalityId"],
+            userFields: [
+                { key: "city_of_residence", type: "text", required: false, maxLength: 100 },
+                { key: "city_of_origin", type: "text", required: false },
+            ],
+            prefilledData: { name: "Ada", lastname: "Lovelace", cityOfResidence: "Medellín" },
+        })
+    })
+
+    it("muestra un solo campo, con el pre-llenado del huésped recurrente y tope de 100", async () => {
+        render(<GuestFormScreen reservationUuid="res-1" basePath="/checkin/res-1" />)
+        await waitFor(() => expect(screen.queryByText("Preparando formulario...")).toBeNull())
+
+        expect(screen.getAllByText("Ciudad de residencia")).toHaveLength(1)
+        const input = screen.getByDisplayValue("Medellín")
+        expect(input).toHaveAttribute("maxLength", "100")
+    })
+
+    it("lo que el huésped corrige queda igual en profile (cityOfResidence) y en extra", async () => {
+        render(<GuestFormScreen reservationUuid="res-1" basePath="/checkin/res-1" />)
+        await waitFor(() => expect(screen.queryByText("Preparando formulario...")).toBeNull())
+
+        fireEvent.change(screen.getByDisplayValue("Medellín"), { target: { value: "Cali" } })
+
+        await waitFor(() => {
+            const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null")
+            expect(draft).toMatchObject({ cityOfResidence: "Cali", dynamicExtra: { city_of_residence: "Cali" } })
+        })
     })
 })

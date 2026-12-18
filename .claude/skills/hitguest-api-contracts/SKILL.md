@@ -1080,6 +1080,117 @@ nuevos (ninguno cobra): `not_imported_from_pms`, `pms_integration_unavailable`,
   §12, pantalla nueva) y ocultar el control a `property_staff` (el rol por
   usuario todavía no llega en `GET /user`; el 403 se muestra con su mensaje).
 
+### ⚠️ `ota_chat_not_enabled`: Kunas rechaza el link por chat de OTA — nota 2026-12-17 (front 2026-12-18; NO verificado por curl)
+
+*(Plan backend `20261217_sesion-kunas-12h-chat-ota-e-indice-sesiones.md`. No
+cambia la forma de ningún endpoint: es un valor nuevo.)*
+
+- **Qué es:** la cuenta de Kunas del cliente no tiene habilitado el chat de OTA.
+  Antes llegaba como un error genérico en inglés («KunasPMS rejected the
+  reservation message (HTTP 401).») y se reintentaba 3 veces.
+- **Qué hace el backend ahora:**
+  - no reintenta y no cobra;
+  - si la reserva tiene email, el link sale al instante por correo;
+  - el dueño de la cuenta recibe un correo explicativo, como máximo uno al día.
+- **Dónde llega:** `GET /reservations/{uuid}/automation-records`, en el
+  registro de «Check-in Link Delivery»:
+  - `status: "failed"`;
+  - `lastError.message: "ota_chat_not_enabled"`. Es un código estable, como
+    `credentials_missing`, no un texto para mostrar;
+  - `responsePayload: {error: "ota_chat_not_enabled", job_response: {channel: "ota_inbox", reason: "ota_chat_not_enabled"}}`.
+- **Texto sugerido por el backend (es):** «La cuenta de Kunas no tiene
+  habilitado el chat de OTA, así que el link no se pudo enviar por ese chat. Si
+  la reserva tiene correo, se envió por correo. Activa el chat de OTA en Kunas
+  (o pídeselo a Kunas) y luego reenvía el link.»
+- **Después de habilitar el chat:** el reenvío normal (`send-checkin-link`) ya
+  sale por el chat. No hay nada que reconfigurar en HIT.
+- **No cambia:** cualquier otro rechazo de Kunas sigue llegando en inglés en
+  `lastError.message` (p. ej. el 403 «Invalid request..»).
+- ⚠️ **Abierto: ¿el registro trae `responsePayload.channel` en el primer nivel?**
+  En el ejemplo de la nota, el canal solo aparece dentro de `job_response`.
+  `normalizeUsageRecord` (`automation-service.ts`) lee únicamente
+  `responsePayload.channel`, y `latestLinkAttempts` (`lib/link-attempts.ts`)
+  trata un registro sin canal como WhatsApp.
+  - **Qué se rompe si falta:** el fallo se mostraría como «WhatsApp · falló» y
+    no como «Mensaje en la OTA».
+  - **Cómo verificarlo:** con un registro real,
+    `curl -s "$API/reservations/{uuid}/automation-records" "${H[@]}" | jq '.data[] | select(.lastError.message=="ota_chat_not_enabled") | .responsePayload'`
+- **Cómo quedó en el front (2026-12-18):**
+  - `ERROR_CODE_LABELS` (`automation-status-meta.ts`) traduce el código con el
+    texto del backend. Lo usan el historial, el detalle del envío del link y
+    las celdas de Operaciones.
+  - `normalizeUsageRecord` lee `responsePayload.job_response.channel` como
+    respaldo cuando falta `responsePayload.channel`. El de arriba manda, y solo
+    acepta `whatsapp` u `ota_inbox`. Es inocuo si el backend ya manda el campo
+    arriba.
+  - Pruebas: `automation-usage-record.test.ts` (incluye una de punta a punta con
+    el JSON de la nota) y `automation-status-meta.test.ts`.
+
+### ⚠️ Ciudad de residencia para TRA + `guest_residence_missing` / `tra_data_rejected` — nota 2026-12-17 (front 2026-12-19; NO verificado por curl)
+
+*(Plan backend `20261217_tra-ciudad-residencia-y-respaldo.md`.)* TRA rechazaba
+todo reporte sin `cuidad_residencia` (400 «Este campo no puede ser nulo.») y
+nadie la pedía: **TRA no había reportado ningún huésped en producción.**
+
+**Portal:**
+- `GET /checkin/{r}/form/{g}` trae en `formSchema.user_fields`
+  `{ key: "city_of_residence", type: "text", required: false, max: 100 }`,
+  primero (antes de `city_of_origin`), en propiedades con TRA activo, para el
+  titular y los acompañantes.
+- Pre-llenado en `formSchema.prefilledData.cityOfResidence` (huésped recurrente).
+- Se envía en `extra.cityOfResidence` / `extra.city_of_residence`; también
+  vale `profile.cityOfResidence`. **Si llegan los dos, gana `profile`.**
+- Hoy es opcional. Cuando el front confirme, el backend pasa a
+  `"required": true` sin deploy, y completar sin la ciudad da 422 en
+  `errors["extra.cityOfResidence"]`. Mientras tanto, si falta, HIT manda la
+  ciudad de procedencia.
+
+**Registro de uso de TRA** (`response_payload.error`):
+- `guest_residence_missing`: el huésped no tiene ciudad de residencia ni de
+  procedencia; no se ejecutó ni se cobró. El backend dice que se corrige con
+  `PUT /api/v1/guests/{uuid}` `{cityOfResidence}` y redespachando.
+- `tra_data_rejected`: el Ministerio respondió 400; no se reintenta y se
+  reembolsó. Su texto está en
+  `job_response.primary_guest_error.http_body` o
+  `job_response.secondary_guest_error.http_body`. Antes, ese 400 llegaba en
+  `error` como texto crudo («HTTP request returned status code 400: …»).
+- `job_response.primary_guest.residence_source` y
+  `secondary_guests[].residence_source`: `residence` o `city_of_origin`.
+
+**Cómo quedó en el front (2026-12-19):**
+- El portal ya pintaba el campo: `city_of_residence` no está en
+  `CORE_CHECKIN_FIELD_KEYS` y tiene etiqueta en `DynamicCheckinFields`. Lo que
+  faltaba: el pre-llenado iba al campo fijo `cityOfResidence`, oculto, y salía
+  en `profile`, que gana. Así, la corrección de un huésped recurrente se perdía
+  y al Ministerio llegaba la ciudad vieja.
+  `lib/city-of-residence.ts` (`syncCityOfResidence`) deja un solo valor escrito
+  en los dos lugares (`form.cityOfResidence` y `dynamicExtra.city_of_residence`).
+  Si el huésped ya escribió algo, manda eso. Con el campo dinámico, el fijo no
+  se pinta, para no duplicarlo. Esto aplica a `GuestFormScreen` y
+  `SecondaryGuestFormScreen`.
+- `max` → `CheckinUserField.maxLength`, solo en `text`, y llega a
+  `FormInput maxLength`.
+- No hay i18n: solo la etiqueta en español, como el resto del portal.
+- Panel: `ERROR_CODE_LABELS` traduce los dos códigos. `normalizeUsageRecord`
+  guarda, solo con `tra_data_rejected`, `responsePayload.ministry_message`
+  (`lib/tra-rejection.ts`). Acepta errores por campo o texto plano, nunca
+  HTML, con tope de 300 caracteres. El resto de `job_response` no entra al
+  estado. `recordDetail` agrega «Respuesta del Ministerio: …».
+  `residence_source` no se muestra.
+- ⚠️ El panel **no tiene edición de huésped**. El texto de
+  `guest_residence_missing` no promete un botón. El `PUT /guests/{uuid}` queda
+  como feature aparte, sin verificar.
+- ⚠️ Sin verificar por curl:
+  - si el `GET /form` real también trae `cityOfResidence` en
+    `requiredFields`/`optionalFields`. El front ya no lo duplica, pero conviene
+    saberlo;
+  - la forma real de `http_body`: string JSON u objeto; el lector acepta los
+    dos.
+  ```bash
+  curl -s "$API/checkin/$RES/form/$GUEST" -H "Authorization: Bearer $APP_TOKEN" \
+    -H "X-Checkin-Verification-Token: $VT" | jq '.formSchema | {user_fields, requiredFields, optionalFields, prefilled: .prefilledData.cityOfResidence}'
+  ```
+
 ### ✅ Propiedad importada inactiva + envío masivo de links pendientes — contrato 2026-11-28 (front 2026-11-30)
 
 *(Plan de backend `20261128_onboarding-propiedad-importada-inactiva.md`. Motivo:

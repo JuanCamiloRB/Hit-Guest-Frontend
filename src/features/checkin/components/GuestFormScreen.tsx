@@ -39,6 +39,7 @@ const DOCUMENT_NOTICE_COPY: Record<DocumentNotice, string> = {
 import { isDocumentExpired } from "@/features/checkin/lib/document-expiry"
 import { FormInput } from "@/features/checkin/components/FormInput"
 import { DynamicCheckinFields, areDynamicFieldsValid, getProviderUserFields } from "@/features/checkin/components/DynamicCheckinFields"
+import { findCityOfResidenceField, isCityOfResidenceKey, syncCityOfResidence } from "@/features/checkin/lib/city-of-residence"
 import { CollapsibleSection } from "@/features/checkin/components/CollapsibleSection"
 import { ProgressBar } from "@/features/checkin/components/ProgressBar"
 import { DocumentUpload } from "@/features/checkin/components/DocumentUpload"
@@ -353,7 +354,9 @@ export function GuestFormScreen({ reservationUuid, basePath }: GuestFormScreenPr
                             // required now (OTP plan 20260731), unlike phone, so wiping it
                             // here would erase what the guest already typed on a remount.
                             if (!schemaIncludes("phone")) updated.phone = ""
-                            return updated as unknown as GuestFormData
+                            // Ciudad de residencia para TRA: el pre-llenado llega con la
+                            // clave del campo fijo; se copia al campo dinámico visible.
+                            return syncCityOfResidence(updated as unknown as GuestFormData, resSchema.userFields)
                         })
                     }
                 }
@@ -395,8 +398,16 @@ export function GuestFormScreen({ reservationUuid, basePath }: GuestFormScreenPr
     const dynamicFields = getProviderUserFields(schema?.userFields)
     const dynamicValues = form.dynamicExtra ?? {}
     const updateDynamicField = (key: string, value: string | number) => {
-        setForm((prev) => ({ ...prev, dynamicExtra: { ...(prev.dynamicExtra ?? {}), [key]: value } }))
+        setForm((prev) => ({
+            ...prev,
+            // La ciudad de residencia también viaja en `profile`, que el backend
+            // prefiere: los dos lugares llevan siempre lo que el huésped escribió.
+            ...(isCityOfResidenceKey(key) ? { cityOfResidence: String(value) } : {}),
+            dynamicExtra: { ...(prev.dynamicExtra ?? {}), [key]: value },
+        }))
     }
+    // Con el campo dinámico, el fijo sería un segundo «Ciudad de residencia».
+    const showCoreCityOfResidence = !findCityOfResidenceField(dynamicFields)
 
     // Whether the selected document needs a back image — prefer the catalog's
     // `requiresBackImage`, fall back to a name heuristic until the list loads.
@@ -585,12 +596,12 @@ export function GuestFormScreen({ reservationUuid, basePath }: GuestFormScreenPr
                             <SearchableSelect label="Nacionalidad" options={countryOptions} value={form.nationalityId} onChange={(v) => updateField("nationalityId", v)} placeholder="Seleccionar país..." required={isFieldRequired('nationalityId')} />
                         )}
                         
-                        {(isFieldVisible('countryOfResidenceId') || isFieldVisible('cityOfResidence')) && (
+                        {(isFieldVisible('countryOfResidenceId') || (showCoreCityOfResidence && isFieldVisible('cityOfResidence'))) && (
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                 {isFieldVisible('countryOfResidenceId') && (
                                     <SearchableSelect label="País de residencia" options={countryOptions} value={form.countryOfResidenceId} onChange={(v) => updateField("countryOfResidenceId", v)} placeholder="Seleccionar..." required={isFieldRequired('countryOfResidenceId')} />
                                 )}
-                                {isFieldVisible('cityOfResidence') && (
+                                {showCoreCityOfResidence && isFieldVisible('cityOfResidence') && (
                                     <FormInput label="Ciudad de residencia" value={form.cityOfResidence} onChange={(v) => updateField("cityOfResidence", v)} placeholder="Ej. Bogotá" required={isFieldRequired('cityOfResidence')} />
                                 )}
                             </div>

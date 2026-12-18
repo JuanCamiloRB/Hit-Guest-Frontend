@@ -576,6 +576,7 @@ export interface CheckinUserField {
   required: boolean
   catalogCategoryId?: number   // for type "select" — catalog category to load options from
   label?: string               // optional backend-provided label
+  maxLength?: number           // `max` del backend para text (p. ej. 100 en city_of_residence)
 }
 
 // Tipos deprecados eliminados

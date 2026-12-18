@@ -294,6 +294,26 @@ const ERROR_CODE_LABELS: Record<string, string> = {
     // terminó. Llega como string en automation-status y como {message} en
     // automation-records.
     [ABANDONED_TIMEOUT]: "El huésped no completó la verificación.",
+    // Nota backend 2026-12-17: Kunas rechazó el link por el chat de la OTA porque
+    // la cuenta del cliente no tiene ese chat habilitado. No se reintenta ni se
+    // cobra, y el link sale por correo si la reserva tiene uno. Llega como
+    // {message} en automation-records.
+    ota_chat_not_enabled:
+        "La cuenta de Kunas no tiene habilitado el chat de OTA, así que el link no se pudo enviar por ese chat. "
+        + "Si la reserva tiene correo, se envió por correo. Activa el chat de OTA en Kunas (o pídeselo a Kunas) "
+        + "y luego reenvía el link.",
+    // Nota backend 2026-12-17 (TRA): un huésped por reportar no tiene ciudad de
+    // residencia ni de procedencia. TRA no se ejecutó ni se cobró. El panel no
+    // tiene edición de huésped, así que el texto no promete un botón.
+    guest_residence_missing:
+        "Un huésped no tiene ciudad de residencia ni ciudad de procedencia, así que no se reportó a TRA ni se cobró. "
+        + "Hay que registrar la ciudad de residencia del huésped y volver a ejecutar la automatización.",
+    // Nota backend 2026-12-17 (TRA): el Ministerio rechazó los datos (400). No se
+    // reintenta y se reembolsó. Su mensaje se agrega aparte en el historial
+    // (`responsePayload.ministry_message`).
+    tra_data_rejected:
+        "El Ministerio rechazó los datos enviados a TRA y el cobro se reembolsó. "
+        + "Corrige el dato que indica el Ministerio y vuelve a ejecutar la automatización.",
 }
 
 /**

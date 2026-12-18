@@ -145,9 +145,16 @@ export function recordDetail(record: Pick<AutomationUsageRecord, "status" | "las
             typeof providerMessage === "string" && providerMessage.trim() ? `Mensaje del proveedor: ${providerMessage.trim()}` : null,
         ].filter(Boolean).join(" ")
     }
-    return record.status === "failed"
-        ? (errorMessage(record.lastError) || "Error")
-        : describePayload(record.responsePayload)
+    if (record.status === "failed") {
+        // `tra_data_rejected` (nota backend 2026-12-17): lo que hay que corregir
+        // lo dice el Ministerio; el normalizador ya lo dejó legible y acotado.
+        const ministryMessage = record.responsePayload?.ministry_message
+        return [
+            errorMessage(record.lastError) || "Error",
+            typeof ministryMessage === "string" && ministryMessage.trim() ? `Respuesta del Ministerio: ${ministryMessage.trim()}` : null,
+        ].filter(Boolean).join(" ")
+    }
+    return describePayload(record.responsePayload)
 }
 
 function HistoryRow({

@@ -329,3 +329,28 @@ describe("checkinService.getPortal — códigos de acceso (nota backend 2026-12-
         expect(portal.reservation.uuid).toBe("res-1")
     })
 })
+
+describe("getGuestFormSchema — user_fields con `max` (nota backend 2026-12-17)", () => {
+    it("lee el tope de un campo de texto y lo ignora en los demás tipos", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
+            formSchema: {
+                required_fields: [], optional_fields: [], prefilledData: { cityOfResidence: "Medellín" },
+                user_fields: [
+                    { key: "city_of_residence", type: "text", required: false, max: 100 },
+                    { key: "city_of_origin", type: "text", required: false },
+                    { key: "reason_for_trip_id", type: "select", required: true, catalog_category_id: 5, max: 10 },
+                    { key: "rare", type: "text", required: false, max: "100" },
+                ],
+            },
+        }), { status: 200, headers: { "Content-Type": "application/json" } })))
+
+        const schema = await checkinService.getGuestFormSchema("reservation", "guest")
+
+        expect(schema.userFields).toEqual([
+            { key: "city_of_residence", type: "text", required: false, catalogCategoryId: undefined, label: undefined, maxLength: 100 },
+            { key: "city_of_origin", type: "text", required: false, catalogCategoryId: undefined, label: undefined },
+            { key: "reason_for_trip_id", type: "select", required: true, catalogCategoryId: 5, label: undefined },
+            { key: "rare", type: "text", required: false, catalogCategoryId: undefined, label: undefined },
+        ])
+    })
+})

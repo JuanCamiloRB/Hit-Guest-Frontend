@@ -184,6 +184,7 @@ export function DynamicCheckinFields({ fields, values, onChange }: DynamicChecki
                         placeholder={f.type === "number" ? "0" : ""}
                         type={f.type === "number" ? "number" : "text"}
                         required={f.required}
+                        maxLength={f.maxLength}
                     />
                 )
             })}

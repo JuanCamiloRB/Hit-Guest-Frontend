@@ -51,6 +51,7 @@ import {
     normalizeOptionalId,
 } from "../lib/automation-numbers"
 import { withIntegerLockIds } from "../lib/ttlock-locks"
+import { TRA_DATA_REJECTED, readTraRejectionMessage } from "@/features/properties/lib/tra-rejection"
 
 /**
  * Canonicalizes a provider slug so comparisons are stable regardless of the
@@ -767,12 +768,28 @@ class AutomationService {
         // Contrato 2026-09-27 §13.6: `channel` es lo único que separa un cobro de
         // WhatsApp de uno de OTA (comparten `providerSlug`). Se conserva SOLO
         // con un valor conocido y fuera del allowlist genérico, como campo tipado.
-        const rawChannel = rawPayload && typeof rawPayload === "object"
-            ? (rawPayload as Record<string, unknown>).channel
-            : undefined
+        // Nota backend 2026-12-17: el rechazo `ota_chat_not_enabled` trae el canal
+        // solo dentro de `job_response`. Sin este respaldo, el registro quedaba
+        // sin canal y el fallo del chat de OTA se mostraba como de WhatsApp.
+        const payloadObject = rawPayload && typeof rawPayload === "object"
+            ? rawPayload as Record<string, unknown>
+            : null
+        const jobResponse = payloadObject?.job_response
+        const rawChannel = payloadObject?.channel
+            ?? (jobResponse && typeof jobResponse === "object"
+                ? (jobResponse as Record<string, unknown>).channel
+                : undefined)
         const channel: DeliveryRecordChannel | null = rawChannel === "whatsapp" || rawChannel === "ota_inbox"
             ? rawChannel
             : null
+
+        // Nota backend 2026-12-17: con `tra_data_rejected`, lo que el PM tiene
+        // que corregir lo dice el Ministerio dentro de `job_response`. Se guarda
+        // ya legible y acotado; el resto de `job_response` no entra al estado.
+        if (responsePayload && payloadObject?.error === TRA_DATA_REJECTED) {
+            const ministryMessage = readTraRejectionMessage(jobResponse)
+            if (ministryMessage) responsePayload.ministry_message = ministryMessage
+        }
 
         const payloadBusinessError = responsePayload && typeof responsePayload.error === "string" && responsePayload.error
             ? String(responsePayload.error)

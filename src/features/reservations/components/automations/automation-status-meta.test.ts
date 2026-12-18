@@ -181,3 +181,36 @@ describe("errorMessage — credentials_missing (TRA/SIRE por alojamiento, contra
         expect(errorMessage("credentials_missing")).not.toMatch(/credentials_missing/)
     })
 })
+
+describe("errorMessage — ota_chat_not_enabled (Kunas sin chat de OTA, nota backend 2026-12-17)", () => {
+    it("traduce el código: qué pasó, que salió por correo si había, y qué hacer", () => {
+        const text = errorMessage({ message: "ota_chat_not_enabled", httpStatus: null, httpBody: null })
+        expect(text).toMatch(/La cuenta de Kunas no tiene habilitado el chat de OTA/)
+        expect(text).toMatch(/Si la reserva tiene correo, se envió por correo/)
+        expect(text).toMatch(/reenvía el link/)
+        expect(text).not.toMatch(/ota_chat_not_enabled/)
+        expect(errorMessage("ota_chat_not_enabled")).toBe(text)
+    })
+
+    it("otro rechazo de Kunas se sigue mostrando tal cual llega", () => {
+        expect(errorMessage({ message: "Invalid request..", httpStatus: 403, httpBody: null })).toBe("Invalid request..")
+    })
+})
+
+describe("errorMessage — TRA sin ciudad o rechazado por el Ministerio (nota backend 2026-12-17)", () => {
+    it("guest_residence_missing: qué falta, que no se cobró y qué hacer, sin prometer un botón", () => {
+        const text = errorMessage({ message: "guest_residence_missing", httpStatus: null, httpBody: null })
+        expect(text).toMatch(/no tiene ciudad de residencia ni ciudad de procedencia/)
+        expect(text).toMatch(/no se reportó a TRA ni se cobró/)
+        expect(text).not.toMatch(/guest_residence_missing/)
+        expect(errorMessage("guest_residence_missing")).toBe(text)
+    })
+
+    it("tra_data_rejected: el Ministerio rechazó, se reembolsó y hay que corregir el dato", () => {
+        const text = errorMessage({ message: "tra_data_rejected", httpStatus: null, httpBody: null })
+        expect(text).toMatch(/El Ministerio rechazó los datos enviados a TRA/)
+        expect(text).toMatch(/se reembolsó/)
+        expect(text).not.toMatch(/tra_data_rejected/)
+        expect(errorMessage("tra_data_rejected")).toBe(text)
+    })
+})
