@@ -100,7 +100,50 @@ describe("ota_chat_not_enabled de punta a punta (nota backend 2026-12-17)", () =
         const [line] = attemptLines(attempts, readCheckinLinkDelivery({}))
         expect(line.state).toBe("failed")
         expect(line.text).toMatch(/^Mensaje en la OTA · falló/)
-        expect(line.text).toMatch(/La cuenta de Kunas no tiene habilitado el chat de OTA/)
+        expect(line.text).toMatch(/esta propiedad no tiene ese chat habilitado en Kunas/)
+    })
+})
+
+describe("códigos de Kunas con `displayMessage` (nota backend 2026-12-18)", () => {
+    afterEach(() => vi.restoreAllMocks())
+
+    const otaRecord = (code: string, extra: Record<string, unknown>) => ({
+        id: 52,
+        status: "failed",
+        provider_slug: "whatsapp_checkin_link",
+        automation_name: "Check-in Link Delivery",
+        billable: false,
+        lastError: { message: code, httpStatus: null, httpBody: null },
+        responsePayload: { error: code, job_response: { channel: "ota_inbox", reason: code } },
+        created_at: "2026-12-18 10:00:00",
+        updated_at: "2026-12-18 10:00:01",
+        ...extra,
+    })
+
+    it.each(["kunas_token_rejected", "ota_chat_not_enabled"])("%s: el detalle y el historial muestran el texto del backend tal cual", async (code) => {
+        vi.spyOn(apiClient, "get").mockResolvedValue([otaRecord(code, { displayMessage: "  Texto redactado por el backend.  " })])
+
+        const [record] = await automationService.listUsageRecords("reservation-1")
+
+        expect(record.displayMessage).toBe("Texto redactado por el backend.")
+        // El código sigue disponible para la lógica.
+        expect(record.lastError).toEqual({ message: code, httpStatus: null, httpBody: null })
+        expect(recordDetail(record)).toBe("Texto redactado por el backend.")
+        const [line] = attemptLines(latestLinkAttempts([record]), readCheckinLinkDelivery({}))
+        expect(line.text).toMatch(/^Mensaje en la OTA · falló/)
+        expect(line.text).toMatch(/Texto redactado por el backend\./)
+    })
+
+    it("un `displayMessage` vacío o que no es texto no cuenta: se traduce el código", async () => {
+        vi.spyOn(apiClient, "get").mockResolvedValue([
+            otaRecord("kunas_token_rejected", { displayMessage: "   " }),
+            otaRecord("kunas_token_rejected", { display_message: { es: "x" } }),
+        ])
+
+        const records = await automationService.listUsageRecords("reservation-1")
+
+        expect(records.map((record) => record.displayMessage)).toEqual([null, null])
+        expect(recordDetail(records[0])).toMatch(/^Kunas rechazó la conexión de HIT/)
     })
 })
 
@@ -138,6 +181,24 @@ describe("TRA de punta a punta (nota backend 2026-12-17)", () => {
         const detail = recordDetail(record)
         expect(detail).toMatch(/^El Ministerio rechazó los datos enviados a TRA/)
         expect(detail).toMatch(/Respuesta del Ministerio: cuidad_residencia: Este campo no puede ser nulo\.$/)
+    })
+
+    it("con `displayMessage`, la respuesta del Ministerio se agrega solo si el texto no la trae ya", async () => {
+        const jobResponse = { primary_guest_error: { http_body: '{"cuidad_residencia":["Este campo no puede ser nulo."]}' } }
+        vi.spyOn(apiClient, "get").mockResolvedValue([
+            { ...traRecord({ error: "tra_data_rejected", job_response: jobResponse }), displayMessage: "El Ministerio rechazó los datos." },
+            {
+                ...traRecord({ error: "tra_data_rejected", job_response: jobResponse }),
+                displayMessage: "El Ministerio dijo: cuidad_residencia: Este campo no puede ser nulo.",
+            },
+        ])
+
+        const [plain, quoted] = await automationService.listUsageRecords("reservation-1")
+
+        expect(recordDetail(plain)).toBe(
+            "El Ministerio rechazó los datos. Respuesta del Ministerio: cuidad_residencia: Este campo no puede ser nulo.",
+        )
+        expect(recordDetail(quoted)).toBe("El Ministerio dijo: cuidad_residencia: Este campo no puede ser nulo.")
     })
 
     it("guest_residence_missing: solo la traducción, sin mensaje del Ministerio", async () => {

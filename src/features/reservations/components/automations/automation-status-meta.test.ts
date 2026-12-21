@@ -9,6 +9,7 @@ import {
     automationTitle,
     errorMessage,
     isAbandonedTimeout,
+    recordFailureText,
 } from "./automation-status-meta"
 
 describe("PROVIDER_LABELS", () => {
@@ -182,18 +183,39 @@ describe("errorMessage — credentials_missing (TRA/SIRE por alojamiento, contra
     })
 })
 
-describe("errorMessage — ota_chat_not_enabled (Kunas sin chat de OTA, nota backend 2026-12-17)", () => {
-    it("traduce el código: qué pasó, que salió por correo si había, y qué hacer", () => {
+describe("errorMessage — códigos de Kunas sin `displayMessage` (notas backend 2026-12-17 y 2026-12-18)", () => {
+    it("ota_chat_not_enabled: por propiedad o por permiso, que salió por correo si había, y qué hacer", () => {
         const text = errorMessage({ message: "ota_chat_not_enabled", httpStatus: null, httpBody: null })
-        expect(text).toMatch(/La cuenta de Kunas no tiene habilitado el chat de OTA/)
+        expect(text).toMatch(/esta propiedad no tiene ese chat habilitado en Kunas/)
+        expect(text).toMatch(/no tiene permiso/)
         expect(text).toMatch(/Si la reserva tiene correo, se envió por correo/)
         expect(text).toMatch(/reenvía el link/)
         expect(text).not.toMatch(/ota_chat_not_enabled/)
         expect(errorMessage("ota_chat_not_enabled")).toBe(text)
     })
 
+    it("kunas_token_rejected: es de HIT, no le pide nada al cliente", () => {
+        const text = errorMessage({ message: "kunas_token_rejected", httpStatus: null, httpBody: null })
+        expect(text).toMatch(/Kunas rechazó la conexión de HIT/)
+        expect(text).toMatch(/No tienes que hacer nada/)
+        expect(text).not.toMatch(/kunas_token_rejected/)
+    })
+
     it("otro rechazo de Kunas se sigue mostrando tal cual llega", () => {
         expect(errorMessage({ message: "Invalid request..", httpStatus: 403, httpBody: null })).toBe("Invalid request..")
+    })
+})
+
+describe("recordFailureText — `displayMessage` manda (nota backend 2026-12-18)", () => {
+    const lastError = { message: "ota_chat_not_enabled", httpStatus: null, httpBody: null }
+
+    it("muestra el texto del backend tal cual, no la traducción local del código", () => {
+        expect(recordFailureText({ lastError, displayMessage: "Texto del backend." })).toBe("Texto del backend.")
+    })
+
+    it("sin `displayMessage` (registro anterior a la nota) traduce el código", () => {
+        expect(recordFailureText({ lastError, displayMessage: null })).toBe(errorMessage(lastError))
+        expect(recordFailureText({ lastError })).toBe(errorMessage(lastError))
     })
 })
 

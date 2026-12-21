@@ -273,6 +273,12 @@ export interface AutomationUsageRecord {
   /** null if not failed; a `{message,...}` object when status === "failed"
    *  (older backends may still send a plain string). */
   lastError: string | AutomationErrorDetail | null
+  /**
+   * Texto listo para el PM que redacta el backend (nota 2026-12-18): se muestra
+   * tal cual y manda sobre la traducción local de `lastError`, que es el código
+   * para lógica. `null` en registros anteriores a la nota.
+   */
+  displayMessage: string | null
   responsePayload: Record<string, unknown> | null
   /**
    * Solo en el envío del link: `whatsapp` u `ota_inbox`, leído de

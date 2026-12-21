@@ -65,7 +65,9 @@ export function KunasCredentialsDialog({ currentEmail, trigger, onSave }: Props)
         } catch (error) {
             const fieldErrors = extractFieldErrors(error)
             setErrors(fieldErrors)
-            if (isServerError(error)) {
+            // El 503 con texto del backend va en el aviso del diálogo
+            // (`errors.unavailable`); otro 5xx no muestra su texto técnico.
+            if (isServerError(error) && !fieldErrors.unavailable) {
                 notifyError("No se pudieron actualizar las credenciales. Intenta más tarde.")
             } else if (
                 !isCredentialError(error) &&
@@ -95,6 +97,9 @@ export function KunasCredentialsDialog({ currentEmail, trigger, onSave }: Props)
                 <div className="space-y-4 py-2">
                     {errors.credentials && (
                         <FeedbackBanner tone="danger" mode="dynamic">{errors.credentials}</FeedbackBanner>
+                    )}
+                    {errors.unavailable && (
+                        <FeedbackBanner tone="warning" mode="dynamic">{errors.unavailable}</FeedbackBanner>
                     )}
 
                     <div className="space-y-1.5">

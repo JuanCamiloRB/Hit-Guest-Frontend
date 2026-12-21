@@ -54,8 +54,10 @@ export function KunasConnectForm({ onConnect }: Props) {
             setErrors(fieldErrors)
             // A credential rejection is shown inline; anything without field-level
             // detail falls back to a toast so the PM still sees the reason. A 5xx
-            // (e.g. "provider not configured") is HIT's problem: no raw English text.
-            if (isServerError(error)) {
+            // (e.g. "provider not configured") is HIT's problem: no raw English text,
+            // except the 503 whose message the backend wrote for the PM
+            // (`errors.unavailable`, shown in the form).
+            if (isServerError(error) && !fieldErrors.unavailable) {
                 notifyError(SERVER_ERROR_MESSAGE)
             } else if (!isCredentialError(error) && !hasAnyFieldError(fieldErrors)) {
                 notifyError(error, "No se pudo conectar con KunasPMS")
@@ -76,6 +78,9 @@ export function KunasConnectForm({ onConnect }: Props) {
             <div className="grid gap-4 @lg:grid-cols-2">
                 {errors.credentials && (
                     <FeedbackBanner tone="danger" mode="dynamic" className="@lg:col-span-2">{errors.credentials}</FeedbackBanner>
+                )}
+                {errors.unavailable && (
+                    <FeedbackBanner tone="warning" mode="dynamic" className="@lg:col-span-2">{errors.unavailable}</FeedbackBanner>
                 )}
 
                 <Field label="Email" icon={<Icon icon={Mail} />} required error={errors.email}>

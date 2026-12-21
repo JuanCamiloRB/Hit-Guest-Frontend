@@ -791,6 +791,14 @@ class AutomationService {
             if (ministryMessage) responsePayload.ministry_message = ministryMessage
         }
 
+        // Nota backend 2026-12-18: el texto para el PM llega redactado en
+        // `displayMessage`. Texto ajeno que va a la pantalla: solo un string no
+        // vacío y acotado.
+        const rawDisplayMessage = raw.displayMessage ?? raw.display_message
+        const displayMessage = typeof rawDisplayMessage === "string" && rawDisplayMessage.trim() !== ""
+            ? rawDisplayMessage.trim().slice(0, 500)
+            : null
+
         const payloadBusinessError = responsePayload && typeof responsePayload.error === "string" && responsePayload.error
             ? String(responsePayload.error)
             : null
@@ -805,6 +813,7 @@ class AutomationService {
             billable: raw.billable === true,
             unitCost: raw.unitCost ?? raw.unit_cost ?? null,
             lastError: lastError ?? (payloadBusinessError ? { message: payloadBusinessError, httpStatus: null, httpBody: null } : null),
+            displayMessage,
             responsePayload,
             channel,
             createdAt: raw.createdAt ?? raw.created_at ?? "",

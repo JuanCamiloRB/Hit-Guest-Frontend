@@ -294,14 +294,21 @@ const ERROR_CODE_LABELS: Record<string, string> = {
     // terminó. Llega como string en automation-status y como {message} en
     // automation-records.
     [ABANDONED_TIMEOUT]: "El huésped no completó la verificación.",
-    // Nota backend 2026-12-17: Kunas rechazó el link por el chat de la OTA porque
-    // la cuenta del cliente no tiene ese chat habilitado. No se reintenta ni se
-    // cobra, y el link sale por correo si la reserva tiene uno. Llega como
-    // {message} en automation-records.
+    // Notas backend 2026-12-17 y 2026-12-18: Kunas rechazó el link por el chat
+    // de la OTA. El ajuste es por propiedad, o el usuario de HIT en Kunas no
+    // tiene permiso para ese chat en ella. No se reintenta ni se cobra, y el link
+    // sale por correo si la reserva tiene uno. Llega como {message} en
+    // automation-records. Respaldo de registros sin `displayMessage`.
     ota_chat_not_enabled:
-        "La cuenta de Kunas no tiene habilitado el chat de OTA, así que el link no se pudo enviar por ese chat. "
-        + "Si la reserva tiene correo, se envió por correo. Activa el chat de OTA en Kunas (o pídeselo a Kunas) "
-        + "y luego reenvía el link.",
+        "Kunas no dejó enviar el link por el chat de la OTA: esta propiedad no tiene ese chat habilitado en Kunas, "
+        + "o el usuario con el que HIT se conecta no tiene permiso para usarlo en ella. "
+        + "Si la reserva tiene correo, se envió por correo. Corrígelo en Kunas y reenvía el link.",
+    // Nota backend 2026-12-18: Kunas rechazó el token de HIT (403). Es de HIT,
+    // no del cliente: soporte ya recibió la alerta. No se reintenta ni se cobra.
+    // Respaldo de registros sin `displayMessage`.
+    kunas_token_rejected:
+        "Kunas rechazó la conexión de HIT, así que el link no salió por el chat de la OTA. "
+        + "Si la reserva tiene correo, se envió por correo. No tienes que hacer nada: soporte de HIT ya está avisado.",
     // Nota backend 2026-12-17 (TRA): un huésped por reportar no tiene ciudad de
     // residencia ni de procedencia. TRA no se ejecutó ni se cobró. El panel no
     // tiene edición de huésped, así que el texto no promete un botón.
@@ -342,6 +349,18 @@ export function errorMessage(
     const exact = ERROR_CODE_LABELS[raw.trim()]
     if (exact) return exact
     return ERROR_CODE_PATTERNS.find(({ pattern }) => pattern.test(raw))?.label ?? raw
+}
+
+/**
+ * El fallo de un registro del historial en palabras. Manda el `displayMessage`
+ * que redacta el backend (nota 2026-12-18), tal cual; la traducción local de
+ * `lastError` queda para los registros anteriores a la nota.
+ */
+export function recordFailureText(record: {
+    lastError: string | AutomationErrorDetail | null
+    displayMessage?: string | null
+}): string | null {
+    return record.displayMessage || errorMessage(record.lastError)
 }
 
 /**

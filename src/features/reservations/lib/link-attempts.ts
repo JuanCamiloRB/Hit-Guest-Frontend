@@ -10,7 +10,7 @@
 import type { AutomationUsageRecord } from "@/features/properties/types/automation"
 import { canonicalSlug } from "@/features/properties/services/automation-service"
 import type { CheckinLinkDeliveryStatus } from "./checkin-link-delivery-status"
-import { errorMessage } from "../components/automations/automation-status-meta"
+import { recordFailureText } from "../components/automations/automation-status-meta"
 import { formatMoment, type CellState, type DetailLine } from "./automation-cells"
 import { skippedReasonShort } from "./skipped-reasons"
 
@@ -41,7 +41,7 @@ export function latestLinkAttempts(records: readonly AutomationUsageRecord[]): P
         const payload = record.responsePayload ?? {}
         const skipped = payload.skipped === true
         const reasonCode = typeof payload.reason === "string" ? payload.reason : null
-        const failure = record.status === "failed" ? errorMessage(record.lastError) : null
+        const failure = record.status === "failed" ? recordFailureText(record) : null
         latest[channel] = {
             channel,
             outcome: skipped ? "skipped" : record.status,

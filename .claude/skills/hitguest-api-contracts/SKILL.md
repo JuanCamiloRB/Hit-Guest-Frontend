@@ -1085,8 +1085,9 @@ nuevos (ninguno cobra): `not_imported_from_pms`, `pms_integration_unavailable`,
 *(Plan backend `20261217_sesion-kunas-12h-chat-ota-e-indice-sesiones.md`. No
 cambia la forma de ningún endpoint: es un valor nuevo.)*
 
-- **Qué es:** la cuenta de Kunas del cliente no tiene habilitado el chat de OTA.
-  Antes llegaba como un error genérico en inglés («KunasPMS rejected the
+- **Qué es:** ⚠️ corregido por la nota 2026-12-18 (sección siguiente): el
+  ajuste es **por propiedad**, no por cuenta, o el usuario de HIT en Kunas no
+  tiene permiso para el chat en esa propiedad. Antes llegaba como un error genérico en inglés («KunasPMS rejected the
   reservation message (HTTP 401).») y se reintentaba 3 veces.
 - **Qué hace el backend ahora:**
   - no reintenta y no cobra;
@@ -1125,6 +1126,67 @@ cambia la forma de ningún endpoint: es un valor nuevo.)*
     arriba.
   - Pruebas: `automation-usage-record.test.ts` (incluye una de punta a punta con
     el JSON de la nota) y `automation-status-meta.test.ts`.
+
+### ⚠️ Kunas: `displayMessage`, `kunas_token_rejected` y 503 al conectar — nota 2026-12-18 (front 2026-12-21, sin commit; NO verificado por curl)
+
+*(Planes backend `20261217_sesion-kunas-12h-chat-ota-e-indice-sesiones.md` y
+`20261218_limites-kunas-logins-escrituras-token.md`. La nota remite a
+`20261218_frontend-mensajes-listos.md`, que el front NO tiene: de ahí solo se
+sabe que existen `displayMessage`, `lastErrorMessage` y `mailDelivery.message`.)*
+Ningún endpoint cambia de forma.
+
+- **`displayMessage` en `automation-records`:** el texto para el PM, redactado
+  por el backend. Se muestra tal cual. `lastError.message` sigue siendo el
+  código, para lógica.
+- **`ota_chat_not_enabled`:** la propiedad no tiene el chat de OTA habilitado en
+  Kunas (ajuste por propiedad), o el usuario de HIT en Kunas no tiene permiso
+  para el chat en ella. No se reintenta ni se cobra; el link sale por correo si
+  hay email; el dueño recibe un correo, como máximo uno al día por propiedad.
+- **`kunas_token_rejected`:** Kunas respondió 403 «Invalid token» o «Partner
+  account disabled». Es el token de HIT: soporte ya recibió la alerta. No se
+  reintenta ni se cobra; el link sale por correo si hay email. No le pide nada
+  al cliente. Mismo formato que el anterior
+  (`responsePayload.job_response: {channel: "ota_inbox", reason}`).
+- **503 en `POST /kunas-pms/connect` y `PATCH /kunas-pms/configuration`:** no se
+  pudo validar con Kunas por una causa de HIT o de Kunas. Cuerpo
+  `{message}`, ya traducido según el idioma del request, **sin
+  `errors.credentials`**. La integración no se crea ni se modifica. El 401 de
+  credenciales inválidas no cambia. Textos (es):
+  - token de HIT rechazado: «La conexión de HIT con Kunas no está disponible en
+    este momento. Ya avisamos a soporte.»
+  - Kunas limitando: «Kunas está limitando los inicios de sesión. Intenta de
+    nuevo en unos minutos.»
+  - otro inicio en curso: «Otro inicio de sesión con Kunas está en curso.
+    Intenta de nuevo en un minuto.»
+  - 4 intentos cada 15 min con el mismo usuario: «Hubo demasiados intentos con
+    este usuario de Kunas. Espera unos minutos y vuelve a intentarlo.»
+- **No cambia:** otro rechazo de Kunas sigue en inglés en `lastError.message`.
+  Un mensaje de OTA que espera turno (15 por minuto por cuenta) no aparece en
+  el historial hasta que sale.
+- **Cómo quedó en el front:**
+  - `normalizeUsageRecord` lee `displayMessage` (o `display_message`): un string
+    no vacío, recortado a 500. Si no, `null`.
+  - `recordFailureText` (`automation-status-meta.ts`): `displayMessage` manda;
+    sin él, `errorMessage(lastError)`. Lo usan `recordDetail` (historial) y
+    `latestLinkAttempts` (detalle del envío del link). `recordDetail` agrega
+    «Respuesta del Ministerio» o «Mensaje del proveedor» solo si
+    `displayMessage` no lo trae ya.
+  - `ERROR_CODE_LABELS` conserva textos para `ota_chat_not_enabled` (corregido:
+    por propiedad o permiso) y `kunas_token_rejected`, solo como respaldo de
+    registros sin `displayMessage` y de `lastError` en `automation-status`.
+  - `kunasUnavailableMessage` (`integrations/lib/integration-errors.ts`) lee el
+    503 y `extractFieldErrors` lo deja en `unavailable`. `KunasConnectForm` y
+    `KunasCredentialsDialog` lo muestran en un `FeedbackBanner` `warning`, sin
+    toast y sin marcar campos. Un 503 sin texto propio («Service Unavailable»,
+    respuesta no JSON) sigue con el «Intenta más tarde» genérico.
+  - ⚠️ Sin implementar, a la espera de la nota de mensajes listos:
+    `lastErrorMessage` (no se sabe en qué recurso llega) y
+    `mailDelivery.message`. Hoy el panel de estado y Operaciones traducen
+    `lastError` con `ERROR_CODE_LABELS`.
+  - Pruebas: `automation-usage-record.test.ts`, `automation-status-meta.test.ts`
+    y `KunasConnectForm.test.tsx`.
+- **Cómo verificarlo:**
+  `curl -s "$API/reservations/{uuid}/automation-records" "${H[@]}" | jq '.data[] | {lastError, displayMessage}'`
 
 ### ⚠️ Ciudad de residencia para TRA + `guest_residence_missing` / `tra_data_rejected` — nota 2026-12-17 (front 2026-12-19; NO verificado por curl)
 

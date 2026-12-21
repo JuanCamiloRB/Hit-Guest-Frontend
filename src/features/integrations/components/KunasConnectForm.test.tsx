@@ -70,6 +70,39 @@ describe("KunasConnectForm — sin token (nota backend 2026-12-11)", () => {
     })
 })
 
+/**
+ * Nota backend 2026-12-18: connect y configuration responden 503 cuando no se
+ * pudo validar con Kunas por una causa de HIT o de Kunas. El `message` ya viene
+ * traducido y se muestra tal cual; no es culpa de la contraseña.
+ */
+const KUNAS_LIMITING = "Kunas está limitando los inicios de sesión. Intenta de nuevo en unos minutos."
+
+describe("KunasConnectForm — 503 de Kunas (nota backend 2026-12-18)", () => {
+    beforeEach(() => vi.clearAllMocks())
+
+    async function connectRejecting(error: ApiError) {
+        render(<KunasConnectForm onConnect={vi.fn().mockRejectedValue(error)} />)
+        fillAndConnect()
+        await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Conectar KunasPMS/ })) })
+    }
+
+    it("muestra el `message` tal cual en el formulario, sin toast y sin marcar la contraseña", async () => {
+        await connectRejecting(new ApiError(503, { message: KUNAS_LIMITING }))
+        const notice = screen.getByText(KUNAS_LIMITING)
+        expect(notice.closest("[data-tone]")).toHaveAttribute("data-tone", "warning")
+        expect(mocks.toast.error).not.toHaveBeenCalled()
+        expect(document.querySelector('[data-tone="danger"]')).toBeNull()
+        // La contraseña escrita se conserva para reintentar.
+        expect(screen.getByLabelText(/Contraseña/)).toHaveValue("secreto")
+    })
+
+    it("un 503 sin texto propio (mantenimiento, proxy) cae en el «Intenta más tarde» genérico", async () => {
+        await connectRejecting(new ApiError(503, { message: "Service Unavailable" }))
+        expect(screen.queryByText("Service Unavailable")).toBeNull()
+        expect(mocks.toast.error.mock.calls[0][0]).toBe("No se pudo conectar con KunasPMS. Intenta más tarde.")
+    })
+})
+
 describe("KunasCredentialsDialog — sin token (nota backend 2026-12-11)", () => {
     beforeEach(() => vi.clearAllMocks())
 
@@ -99,5 +132,15 @@ describe("KunasCredentialsDialog — sin token (nota backend 2026-12-11)", () =>
         await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Guardar" })) })
         expect(mocks.toast.error.mock.calls[0][0]).toBe("No se pudieron actualizar las credenciales. Intenta más tarde.")
         expect(JSON.stringify(mocks.toast.error.mock.calls)).not.toMatch(/provider not configured/)
+    })
+
+    it("un 503 de Kunas (nota backend 2026-12-18) muestra su `message` en el diálogo, sin toast", async () => {
+        await openDialog(vi.fn().mockRejectedValue(new ApiError(503, { message: KUNAS_LIMITING })))
+        fireEvent.change(screen.getByPlaceholderText("••••••••"), { target: { value: "nueva" } })
+        await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Guardar" })) })
+        expect(screen.getByText(KUNAS_LIMITING).closest("[data-tone]")).toHaveAttribute("data-tone", "warning")
+        expect(screen.getByRole("dialog")).toBeInTheDocument()
+        expect(mocks.toast.error).not.toHaveBeenCalled()
+        expect(mocks.toast.success).not.toHaveBeenCalled()
     })
 })

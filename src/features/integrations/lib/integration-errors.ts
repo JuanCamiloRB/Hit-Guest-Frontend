@@ -7,6 +7,7 @@
  */
 
 import { ApiError } from "@/types/api"
+import { dictionaries } from "@/lib/i18n/dictionaries"
 
 export interface IntegrationFieldErrors {
     email?: string
@@ -14,6 +15,11 @@ export interface IntegrationFieldErrors {
     name?: string
     /** KunasPMS credential rejection (401 with errors.credentials). */
     credentials?: string
+    /**
+     * 503: no se pudo validar con Kunas por una causa de HIT o de Kunas (ver
+     * `kunasUnavailableMessage`). Va en un aviso, nunca sobre un campo.
+     */
+    unavailable?: string
 }
 
 /** Read the first message for a key from a Laravel `errors` map. */
@@ -44,7 +50,37 @@ export function extractFieldErrors(error: unknown): IntegrationFieldErrors {
         password: firstMessage(map, "password"),
         name: firstMessage(map, "name"),
         credentials: firstMessage(map, "credentials"),
+        unavailable: kunasUnavailableMessage(error) ?? undefined,
     }
+}
+
+/**
+ * Textos de un 503 que no redactó el backend de HIT: el de Laravel en
+ * mantenimiento y el que pone `apiClient` cuando la respuesta no es JSON (un
+ * proxy o una página de error). Esos caen en el «Intenta más tarde» genérico.
+ */
+const GENERIC_UNAVAILABLE = new Set(
+    ["Service Unavailable", ...Object.values(dictionaries).map((d) => d.errors.unparsableResponse)].map(comparable),
+)
+
+function comparable(text: string): string {
+    return text.trim().replace(/\.$/, "").toLowerCase()
+}
+
+/**
+ * Nota backend 2026-12-18: `POST /kunas-pms/connect` y
+ * `PATCH /kunas-pms/configuration` responden 503 cuando no se pudo validar con
+ * Kunas por una causa de HIT o de Kunas, no de las credenciales: Kunas rechazó
+ * el token de HIT, limita los inicios de sesión, había otro inicio en curso, o
+ * hubo demasiados intentos con el mismo usuario. El `message` ya viene en el
+ * idioma del request y se muestra tal cual. La integración no se creó ni se
+ * modificó. `null` si no es ese 503.
+ */
+export function kunasUnavailableMessage(error: unknown): string | null {
+    if (!(error instanceof ApiError) || error.status !== 503) return null
+    const message = typeof error.message === "string" ? error.message.trim() : ""
+    if (!message || GENERIC_UNAVAILABLE.has(comparable(message))) return null
+    return message
 }
 
 /** True when the error is a KunasPMS credential rejection (not a session 401). */

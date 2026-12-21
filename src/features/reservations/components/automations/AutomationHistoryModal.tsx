@@ -19,7 +19,7 @@ import type {
     AutomationUsageRecord,
     UsageRecordStatus,
 } from "@/features/properties/types/automation"
-import { ABANDONED_META, formatRunDate, errorMessage, isAbandonedTimeout, TRIGGERED_BY_LABELS } from "./automation-status-meta"
+import { ABANDONED_META, formatRunDate, isAbandonedTimeout, recordFailureText, TRIGGERED_BY_LABELS } from "./automation-status-meta"
 import { CHANNEL_LABEL } from "@/features/properties/lib/checkin-link-delivery"
 import { SKIPPED_REASON_COPY } from "../../lib/skipped-reasons"
 import { LoadingState } from "@/components/ui/loading-state"
@@ -136,25 +136,31 @@ export function AutomationHistoryModal({ reservationUuid, automation, onClose }:
  * trae el código en `lastError` (`pending` o `failed`) y el texto del proveedor
  * en `responsePayload.provider_message`. Una completada conserva su detalle
  * aunque arrastre el código.
+ *
+ * Nota backend 2026-12-18: el texto del fallo es `displayMessage`, tal cual
+ * (`recordFailureText`). Lo que dijo el proveedor o el Ministerio se agrega
+ * solo si ese texto no lo trae ya.
  */
-export function recordDetail(record: Pick<AutomationUsageRecord, "status" | "lastError" | "responsePayload">): string {
-    const providerMessage = record.responsePayload?.provider_message
+export function recordDetail(
+    record: Pick<AutomationUsageRecord, "status" | "lastError" | "responsePayload">
+        & Partial<Pick<AutomationUsageRecord, "displayMessage">>,
+): string {
     if (record.status !== "completed" && isCredentialsRejectedError(record.lastError)) {
-        return [
-            errorMessage(record.lastError),
-            typeof providerMessage === "string" && providerMessage.trim() ? `Mensaje del proveedor: ${providerMessage.trim()}` : null,
-        ].filter(Boolean).join(" ")
+        return withQuote(recordFailureText(record), "Mensaje del proveedor", record.responsePayload?.provider_message)
     }
     if (record.status === "failed") {
         // `tra_data_rejected` (nota backend 2026-12-17): lo que hay que corregir
         // lo dice el Ministerio; el normalizador ya lo dejó legible y acotado.
-        const ministryMessage = record.responsePayload?.ministry_message
-        return [
-            errorMessage(record.lastError) || "Error",
-            typeof ministryMessage === "string" && ministryMessage.trim() ? `Respuesta del Ministerio: ${ministryMessage.trim()}` : null,
-        ].filter(Boolean).join(" ")
+        return withQuote(recordFailureText(record) || "Error", "Respuesta del Ministerio", record.responsePayload?.ministry_message)
     }
     return describePayload(record.responsePayload)
+}
+
+/** Agrega `label: quote` al texto, salvo que la cita falte o el texto ya la traiga. */
+function withQuote(text: string | null, label: string, quote: unknown): string {
+    const cited = typeof quote === "string" ? quote.trim() : ""
+    if (!cited || text?.includes(cited)) return text ?? ""
+    return [text, `${label}: ${cited}`].filter(Boolean).join(" ")
 }
 
 function HistoryRow({
