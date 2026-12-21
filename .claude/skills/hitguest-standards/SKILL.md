@@ -323,6 +323,10 @@ aplican, corregir esta sección (Regla 7):
   primitivas con su archivo, crear la primitiva antes de usarla si falta,
   tokens y decisiones visuales vigentes, sincronía con Figma. Cargarlo en
   cualquier tarea que toque UI.
+- `hitguest-component-standard` — **cómo tiene que estar hecha una primitiva**
+  de `src/components/ui/`: contrato (variantes, API, accesibilidad, estados,
+  pruebas), crear, cambiar y retirar, definición de hecho y deuda conocida.
+  Cargarlo al tocar cualquier archivo de `ui/`.
 - `hitguest-add-feature` — flujo paso a paso para agregar un feature completo.
 - `hitguest-add-feature-tdd` — la misma variante con TDD (Vitest + RTL).
 

@@ -30,7 +30,8 @@ agrega un estilo local para taparla.
 ## Regla 1 — Solo se usan componentes que existen; si falta, se crea primero
 
 **Antes de usar un componente, comprobar que existe.** No basta con que el
-nombre suene a algo de shadcn o de otra app: hay que confirmarlo.
+nombre suene a algo de shadcn o de otra app: hay que confirmarlo. Para crear o
+cambiar la primitiva que falta, seguir `hitguest-component-standard`.
 
 ```bash
 ls src/components/ui/ src/components/shared/
@@ -273,5 +274,9 @@ Así se descartó `primary/10` en la pestaña activa.
 
 - `hitguest-standards`: reglas transversales (verificación real, no
   sobreingeniería, mantener los skills al día).
+- `hitguest-component-standard`: cómo se construye una primitiva nueva o se
+  cambia una existente (API, accesibilidad, estados, pruebas, retiro) y la
+  deuda conocida de `ui/`. Este manual dice qué pieza y qué color; aquel, cómo
+  está hecha.
 - `hitguest-add-feature` / `hitguest-add-feature-tdd`: el flujo de una
   feature; la parte de UI sigue este skill.
