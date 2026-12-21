@@ -3265,6 +3265,49 @@ pasando intacto. Los crashes del segmento ahora dejan rastro: `error.tsx` emite
 un beacon a `POST /api/client-error` (log server-side con ruta y user-agent) y
 muestra el `digest` como referencia en pantalla.
 
+### ⚠️ Importación de Kunas: tipo de propiedad y fotos — nota 2026-12-17 (front: sin cambios necesarios, revisado 2026-12-19; NO verificado por curl)
+
+*(Plan backend `20261217_kunas-tipo-propiedad-y-fotos.md`. Responde por qué
+toda importada era «Hotel» y por qué Casa Veranera Guatapé no tenía fotos.)*
+
+- **Tipo de propiedad:** sale del tipo en Kunas (House → Casa, Hotel →
+  Hotel). Si Kunas usa un tipo que HIT no tiene («Villa»), la respuesta trae
+  `"propertyType": null`.
+  - `PATCH` con `propertyTypeId: null` → 422. Sin tipo elegido, el campo se
+    omite.
+  - `POST /properties` sigue exigiendo el tipo.
+  - El filtro `propertyTypeId[eq]` no encuentra una propiedad sin tipo.
+- **Fotos del alojamiento:** `thumbnailUrl` (primera foto de su categoría) y
+  la galería en `extra.picturesUrl`.
+- **Fotos de la propiedad:** `extra.picturesUrl`. Si en Kunas no tiene fotos,
+  recibe las de sus alojamientos, sin repetir.
+- **URLs con doble barra** (`https://app.hotelsync.com//images/…`): se
+  muestran y se reenvían tal cual.
+- **Barrido nocturno (03:30):** corrige lo ya importado una sola vez.
+  - «Hotel» por defecto pasa al tipo de Kunas o a sin tipo; nunca cambia uno
+    que eligió el PM.
+  - Solo llena fotos y miniaturas vacías.
+  - Efecto: si el PM borra TODAS las fotos o la miniatura, vuelven la noche
+    siguiente.
+
+**Por qué el front no necesitó cambios (revisado 2026-12-19):**
+- `lib/property-type.ts` (`readPropertyTypeId`) devuelve `null` sin
+  completar un id fijo, porque antes un 102 = Hotel se colaba ahí.
+- La tarjeta muestra «Sin tipo».
+- El formulario carga 0, y zod exige elegirlo antes de guardar (aviso «Sin tipo
+  no se puede guardar.», en `PropertyForm.shell.test.tsx`). Por eso un `PATCH`
+  del formulario nunca envía `null`.
+- El panel no filtra por tipo.
+- `toListingPayload` reenvía `thumbnailUrl` y `extra.picturesUrl` del GET tal
+  cual: el editor de alojamientos mezcla `raw.extra` sobre los valores por
+  defecto, así que no pisa la galería con `[]`.
+- `formDataToApiPayload` deja la portada como `picturesUrl[0]` y quita
+  duplicados exactos, sin normalizar las URLs.
+- Todas las fotos de propiedades se pintan con `<img>`, no con `next/image`,
+  así que `app.hotelsync.com` no necesita entrar en `remotePatterns`.
+- ⚠️ Decisión de producto abierta: el formulario OBLIGA a elegir el tipo para
+  guardar cualquier cambio de la propiedad. El backend permitiría omitirlo.
+
 ### Contrato 2026-12-07: un alojamiento por habitación (KunasPMS) y códigos TTLock (front IMPLEMENTADO 2026-12-10, sin commit)
 
 Plan backend `20261207_alojamiento-por-habitacion-kunaspms.md`, sin migraciones.

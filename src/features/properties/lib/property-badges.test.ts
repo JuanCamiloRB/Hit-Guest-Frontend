@@ -65,3 +65,23 @@ describe("derivePropertyBadges — solo lo que el backend afirma", () => {
         expect(labels([])).toEqual(["Sin cerradura"])
     })
 })
+
+describe("derivePropertyBadges — envío del link de check-in por canal (bug 2026-12-19)", () => {
+    it("solo «Mensaje en la OTA» encendido: nunca el slug `whatsapp_checkin_link` ni WhatsApp", () => {
+        const result = labels([row("whatsapp_checkin_link", 8, { channels: ["email", "ota_inbox"] }), row("tra_colombia")])
+        expect(result).toEqual(["Mensaje en la OTA", "TRA", "Sin cerradura"])
+        expect(result).not.toContain("whatsapp_checkin_link")
+        expect(result).not.toContain("WhatsApp")
+    })
+
+    it("una insignia por canal encendido; el email (siempre) no lleva insignia", () => {
+        expect(labels([row("whatsapp_checkin_link", 8, { channels: ["email", "whatsapp", "ota_inbox"] })]))
+            .toEqual(["WhatsApp", "Mensaje en la OTA", "Sin cerradura"])
+        expect(labels([row("whatsapp_checkin_link", 8, { channels: ["email"] })])).toEqual(["Sin cerradura"])
+    })
+
+    it("sin canales legibles o apagada: ninguna insignia de envío", () => {
+        expect(labels([row("whatsapp_checkin_link", 8)])).toEqual(["Sin cerradura"])
+        expect(labels([row("whatsapp_checkin_link", 10, { channels: ["whatsapp"] })])).toEqual(["Sin cerradura"])
+    })
+})

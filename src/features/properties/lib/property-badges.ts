@@ -1,6 +1,7 @@
 import { canonicalSlug } from "../services/automation-service"
 import { IDENTITY_PROVIDER_SLUGS, providerLabel } from "./provider-labels"
 import { CONTRACT_TYPE_LABELS, summarizeContractRouting } from "../types/contract-routing"
+import { CHANNEL_LABEL, CHECKIN_LINK_DELIVERY_SLUG, readDeliveryChannels } from "./checkin-link-delivery"
 
 /**
  * Fila mínima que necesita la derivación — es lo que el BFF agregado devuelve
@@ -12,7 +13,7 @@ import { CONTRACT_TYPE_LABELS, summarizeContractRouting } from "../types/contrac
 export interface PropertyAutomationOverviewRow {
     providerSlug: string | null
     statusProviderId: number
-    /** Solo la fila de firma lo trae, y solo con las claves de routing. */
+    /** Solo la fila de firma (claves de routing) y la del envío del link (`channels`). */
     parameters?: Record<string, unknown> | null
 }
 
@@ -59,6 +60,10 @@ const SIGNATURE_SLUGS = new Set(["tufirma", "hitguest_signature"])
  * - `rows === null` significa "no sabemos" (fetch caído): no se deriva nada,
  *   tampoco la ausencia de cerradura — ausencia afirmada ≠ dato faltante.
  * - "Sin cerradura" solo se afirma con datos en la mano y sin TTLock activo.
+ * - El envío del link de check-in se etiqueta por canal (`parameters.channels`),
+ *   nunca por su slug: la fila usa el provider de WhatsApp para todos los
+ *   canales, y con solo «Mensaje en la OTA» la tarjeta decía
+ *   `whatsapp_checkin_link`. El email va siempre, así que no tiene insignia.
  */
 export function derivePropertyBadges(rows: PropertyAutomationOverviewRow[] | null): PropertyBadge[] | null {
     if (rows === null) return null
@@ -94,6 +99,14 @@ export function derivePropertyBadges(rows: PropertyAutomationOverviewRow[] | nul
                     label: CONTRACT_TYPE_LABELS[channel.contractType],
                     kind: "contract",
                 })
+            }
+            continue
+        }
+
+        if (slug === CHECKIN_LINK_DELIVERY_SLUG) {
+            for (const channel of readDeliveryChannels(row.parameters)) {
+                if (channel === "email") continue
+                push({ key: `delivery:${channel}`, label: CHANNEL_LABEL[channel], kind: "ops" })
             }
             continue
         }

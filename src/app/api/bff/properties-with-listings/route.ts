@@ -12,6 +12,16 @@ import { serverFetch, serverFetchAllPages } from "@/lib/server-api"
  * Response shape:
  *   { properties: PropertyApiResponse[], listings: ListingApiResponse[] }
  */
+
+/** Canales del envío del link que el contrato admite; cualquier otro valor se descarta. */
+const DELIVERY_CHANNELS = new Set(["email", "whatsapp", "ota_inbox"])
+
+function safeDeliveryChannels(raw: unknown): string[] {
+    return Array.isArray(raw)
+        ? raw.filter((c): c is string => typeof c === "string" && DELIVERY_CHANNELS.has(c))
+        : []
+}
+
 export async function GET(req: NextRequest) {
     try {
         // Require the user's session token — this data is account-scoped and must
@@ -81,6 +91,11 @@ export async function GET(req: NextRequest) {
                                 ?? a.provider?.parameters?.slug ?? null
                             const isSignature = typeof slug === "string"
                                 && ["tufirma", "hitguest_signature"].includes(slug.toLowerCase().replace(/-/g, "_"))
+                            // Envío del link de check-in: la fila usa el provider de
+                            // WhatsApp para TODOS los canales, así que el slug no dice
+                            // por dónde sale. Solo `channels`, y solo valores conocidos.
+                            const isLinkDelivery = typeof slug === "string"
+                                && slug.toLowerCase().replace(/-/g, "_") === "whatsapp_checkin_link"
                             const params = a.parameters ?? {}
                             return {
                                 _propertyUuid: p.uuid,
@@ -88,7 +103,9 @@ export async function GET(req: NextRequest) {
                                 statusProviderId: Number(a.statusProviderId ?? a.status_provider_id ?? 0),
                                 parameters: isSignature
                                     ? { contract_mode: params.contract_mode, by_source: params.by_source }
-                                    : undefined,
+                                    : isLinkDelivery
+                                        ? { channels: safeDeliveryChannels(params.channels) }
+                                        : undefined,
                             }
                         })
                     })
