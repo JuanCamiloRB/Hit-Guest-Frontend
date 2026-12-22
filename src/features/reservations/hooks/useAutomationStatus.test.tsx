@@ -107,7 +107,7 @@ describe("despacho por huésped (contrato 2026-10-27 §2.4–2.5)", () => {
         automationUuid: "sire", automationName: "SIRE", providerSlug: "sire_colombia", status: "not_started",
         lastError: null, lastRunAt: null, usageRecordId: null, contractPdfPath: null, wasSuccessful: false,
         lastSuccessAt: null, requiresCheckin: null, redispatchRequiresCheckin: null, canManualDispatch: true,
-        reservationCheckinCompleted: true, mainGuestCheckinCompleted: true, canDispatch: true, canRedispatch: false,
+        reservationCheckinCompleted: true, mainGuestCheckinCompleted: true, canDispatch: true, canRedispatch: false, dispatchBlockedMessage: null,
         isPerGuest: true, guests,
     })
 
@@ -154,7 +154,7 @@ describe("useAutomationStatus — credenciales rechazadas (nota backend 2026-11-
         automationUuid: "tra", automationName: "TRA", providerSlug: "tra_colombia", status: "pending",
         lastError: null, lastRunAt: null, usageRecordId: 7, contractPdfPath: null, wasSuccessful: false,
         lastSuccessAt: null, requiresCheckin: null, redispatchRequiresCheckin: null, canManualDispatch: true,
-        reservationCheckinCompleted: true, mainGuestCheckinCompleted: true, canDispatch: true, canRedispatch: true,
+        reservationCheckinCompleted: true, mainGuestCheckinCompleted: true, canDispatch: true, canRedispatch: true, dispatchBlockedMessage: null,
         isPerGuest: false, guests: [], ...over,
     })
 
@@ -252,7 +252,7 @@ describe("useAutomationStatus — 422 seguido de una lectura atrasada (auditorí
         automationUuid: "tra", automationName: "TRA", providerSlug: "tra_colombia", status: "failed",
         lastError: null, lastRunAt: "2026-11-11 08:15:02", usageRecordId: 7, contractPdfPath: null, wasSuccessful: false,
         lastSuccessAt: null, requiresCheckin: null, redispatchRequiresCheckin: null, canManualDispatch: true,
-        reservationCheckinCompleted: true, mainGuestCheckinCompleted: true, canDispatch: true, canRedispatch: true,
+        reservationCheckinCompleted: true, mainGuestCheckinCompleted: true, canDispatch: true, canRedispatch: true, dispatchBlockedMessage: null,
         isPerGuest: false, guests: [], ...over,
     })
 

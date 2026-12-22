@@ -153,7 +153,9 @@ export function recordDetail(
         // lo dice el Ministerio; el normalizador ya lo dejó legible y acotado.
         return withQuote(recordFailureText(record) || "Error", "Respuesta del Ministerio", record.responsePayload?.ministry_message)
     }
-    return describePayload(record.responsePayload)
+    // Nota backend 2026-12-20: un registro que no falló también puede traer su
+    // texto, p. ej. «Se devolvió el cobro: el huésped rechazó firmar el contrato.»
+    return record.displayMessage || describePayload(record.responsePayload)
 }
 
 /** Agrega `label: quote` al texto, salvo que la cita falte o el texto ya la traiga. */
@@ -177,7 +179,11 @@ function HistoryRow({
         : "—"
     // §13.6: WhatsApp y OTA comparten automatización y provider; sin el canal,
     // un cobro de uno y otro se ven idénticos en el historial.
-    const origin = record.channel ? `${trigger} · ${CHANNEL_LABEL[record.channel]}` : trigger
+    // Nota backend 2026-12-20: con qué proveedor se cobró. Un contrato de TuFirma
+    // corre dentro de «HitGuest Signature», el nombre del encabezado.
+    const origin = [trigger, record.channel ? CHANNEL_LABEL[record.channel] : null, record.providerName]
+        .filter(Boolean)
+        .join(" · ")
     const charge = chargeLabel(record)
 
     return (

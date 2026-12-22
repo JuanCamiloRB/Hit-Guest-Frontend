@@ -164,6 +164,11 @@ export interface PortalContractInfo {
   hasNativeSignature: boolean               // a native signature already saved for the main guest
   signedAt?: string | null                  // ISO timestamp when the contract was signed
   signedContractUrl?: string | null         // relative URL to download the SIGNED PDF (when available)
+  /**
+   * Nota backend 2026-12-20: mientras TuFirma espera la firma, el texto listo
+   * de dónde buscar el correo (con el correo enmascarado, sin link de firma).
+   */
+  signatureInstructions?: string | null
 }
 
 /**
@@ -698,6 +703,8 @@ export interface CompleteGuestResponse {
    * the TuFirma email) instead of "completed". hitguest returns "completed".
    */
   status?: "completed" | "pending_signature"
+  /** Con `pending_signature` (nota backend 2026-12-20): el mismo texto que `message`. */
+  signatureInstructions?: string | null
 }
 
 // ─── OCR Result (v4.1 shape — aligned with backend) (G-NEW-3) ──────────────────

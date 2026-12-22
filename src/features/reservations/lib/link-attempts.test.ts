@@ -6,7 +6,7 @@ import { skippedReasonShort } from "./skipped-reasons"
 
 const record = (overrides: Partial<AutomationUsageRecord>): AutomationUsageRecord => ({
     id: 1, status: "completed", triggeredBy: null, automationUuid: "link-1", automationName: "Check-in Link Delivery",
-    providerSlug: "whatsapp_checkin_link", guestUuid: null, billable: false, unitCost: null, lastError: null,
+    providerSlug: "whatsapp_checkin_link", providerName: null, guestUuid: null, billable: false, unitCost: null, lastError: null,
     displayMessage: null, responsePayload: null, channel: null, createdAt: "2026-11-18 10:42:00", updatedAt: "2026-11-18 10:42:00",
     ...overrides,
 })

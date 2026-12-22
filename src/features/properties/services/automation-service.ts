@@ -53,6 +53,11 @@ import {
 import { withIntegerLockIds } from "../lib/ttlock-locks"
 import { TRA_DATA_REJECTED, readTraRejectionMessage } from "@/features/properties/lib/tra-rejection"
 
+/** Texto listo del backend: solo un string no vacío; cualquier otra cosa es `null`. */
+function readBlockedMessage(value: unknown): string | null {
+    return typeof value === "string" && value.trim() !== "" ? value.trim() : null
+}
+
 /**
  * Canonicalizes a provider slug so comparisons are stable regardless of the
  * separator the backend uses — providerSlug may arrive as "pdf_report" or
@@ -699,6 +704,7 @@ class AutomationService {
             // recién al pulsarlo.
             canDispatch: pick(raw.canDispatch, raw.can_dispatch, false),
             canRedispatch: pick(raw.canRedispatch, raw.can_redispatch, false),
+            dispatchBlockedMessage: readBlockedMessage(raw.dispatchBlockedMessage ?? raw.dispatch_blocked_message),
             isPerGuest: pick(raw.isPerGuest, raw.is_per_guest, false) === true,
             guests: readAutomationGuests(raw.guests),
         }
@@ -809,6 +815,7 @@ class AutomationService {
             automationUuid: raw.automationUuid ?? raw.automation_uuid ?? null,
             automationName: raw.automationName ?? raw.automation_name ?? null,
             providerSlug: raw.providerSlug ?? raw.provider_slug ?? null,
+            providerName: readBlockedMessage(raw.providerName ?? raw.provider_name)?.slice(0, 100) ?? null,
             guestUuid: raw.guestUuid ?? raw.guest_uuid ?? null,
             billable: raw.billable === true,
             unitCost: raw.unitCost ?? raw.unit_cost ?? null,

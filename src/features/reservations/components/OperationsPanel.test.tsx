@@ -63,6 +63,8 @@ function detail(guestName: string): ReservationDetailData {
         listingUuid: "l1",
         listingInactiveReason: null,
         checkinLinkDelivery: readCheckinLinkDelivery({}),
+        contractSignature: null,
+        statusReason: null,
         automationStatus: { link: "none", checkin: "pending", contract: "none", code: "none", tra: "none", sireIn: "none", sireOut: "none" },
     }
 }
@@ -297,5 +299,32 @@ describe("OperationsPanel — reserva de varias habitaciones (nota backend 2026-
         render(<OperationsPanel reservationId="r1" />)
         expect(await screen.findByText("Suite 101")).toBeInTheDocument()
         expect(screen.queryByText("Habitaciones")).toBeNull()
+    })
+})
+
+describe("OperationsPanel — motivo del estado (nota backend 2026-12-20)", () => {
+    beforeEach(() => {
+        vi.clearAllMocks()
+        resetReservationDetailCache()
+        vi.spyOn(console, "error").mockImplementation(() => {})
+    })
+
+    it("muestra statusReason.message junto al estado", async () => {
+        mocks.getById.mockResolvedValue({
+            ...detail("Ana García"),
+            status: "ABANDONED",
+            statusReason: { code: "signature_pending", message: "El huésped principal no firmó el contrato antes de la salida." },
+        })
+        render(<OperationsPanel reservationId="r1" />)
+
+        expect(await screen.findByText("El huésped principal no firmó el contrato antes de la salida.")).toBeInTheDocument()
+    })
+
+    it("sin motivo no agrega nada", async () => {
+        mocks.getById.mockResolvedValue(detail("Ana García"))
+        render(<OperationsPanel reservationId="r1" />)
+
+        await screen.findAllByText("Ana García")
+        expect(screen.queryByText(/no firmó el contrato/)).toBeNull()
     })
 })

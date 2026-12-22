@@ -41,7 +41,7 @@ const statusItem = (providerSlug: string, automationName: string, status: Automa
     lastError: null, lastRunAt: null, usageRecordId: null, contractPdfPath: null, wasSuccessful: status === "completed",
     lastSuccessAt: null, requiresCheckin: null, redispatchRequiresCheckin: null, canManualDispatch: false,
     isPerGuest: false, guests: [], reservationCheckinCompleted: false, mainGuestCheckinCompleted: false,
-    canDispatch: false, canRedispatch: false,
+    canDispatch: false, canRedispatch: false, dispatchBlockedMessage: null,
 }) as AutomationStatusItem
 
 const ROWS: Reservation[] = [

@@ -18,6 +18,7 @@ import { classifyCompleteFailure } from "@/features/checkin/lib/complete-failure
 import {
     resolveContractSigningState,
     blocksContractSubmission,
+    readSignatureInstructions,
     type ContractSigningState,
 } from "@/features/checkin/lib/contract-signing"
 import { useVerificationRecovery } from "@/features/checkin/hooks/useVerificationRecovery"
@@ -706,7 +707,8 @@ export function ContractScreen({ reservationUuid, basePath }: { reservationUuid:
                 portal = await checkinService.getPortal(reservationUuid)
             } catch {
                 toast.success(pendingSignature
-                    ? "Tu registro quedó listo. Revisa tu correo de TuFirma para firmar el contrato."
+                    ? (readSignatureInstructions(completeResult)
+                        ?? "Tu registro quedó listo. Revisa tu correo de TuFirma para firmar el contrato.")
                     : "Tus datos se guardaron correctamente.")
                 const mainDoneFlag = isMainGuest && !pendingSignature ? "&main_done=true" : ""
                 router.push(`${basePath}/success?guest_uuid=${guestUuid}${mainDoneFlag}${sigFlag}`)

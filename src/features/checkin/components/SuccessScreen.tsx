@@ -11,7 +11,7 @@ import { normalizeApiError } from "@/lib/notify-error"
 import { ProgressBar } from "@/features/checkin/components/ProgressBar"
 import { checkinService } from "@/features/checkin/services/checkin-service"
 import { isMainGuestCompleted, pendingGuestsCount, type CheckinPortalResponse, type PortalContractInfo } from "@/features/checkin/types/checkin"
-import { resolveContractSigningState, isContractTransitional } from "@/features/checkin/lib/contract-signing"
+import { resolveContractSigningState, isContractTransitional, readSignatureInstructions } from "@/features/checkin/lib/contract-signing"
 import { completedEntryCopy, resolveCompletedEntryReason } from "@/features/checkin/lib/success-entry"
 import { AccessInstructionsPanel } from "./AccessInstructionsPanel"
 import { Button } from "@/components/ui/button"
@@ -72,6 +72,9 @@ export function SuccessScreen({ portal, reservationUuid }: SuccessScreenProps) {
     // descargar (ver `resolveContractSigningState`): el backend la publica
     // exactamente cuando `canDownload`, y la deja en null si no.
     const contractState = resolveContractSigningState(contract)
+    // Nota backend 2026-12-20: el texto de dónde buscar el correo de TuFirma
+    // llega listo; el fijo queda solo de respaldo.
+    const signatureInstructions = readSignatureInstructions(contract)
     const contractReady = contractState === "available"
 
     // El titular con TuFirma llega acá con su registro guardado pero SIN firmar:
@@ -266,8 +269,9 @@ export function SuccessScreen({ portal, reservationUuid }: SuccessScreenProps) {
                     <div>
                         <p className="text-sm font-bold text-ink">Falta firmar el contrato</p>
                         <p className="text-xs text-ink-3 mt-0.5">
-                            Recibirás un correo de TuFirma para firmar tu contrato de forma digital. Tu registro
-                            ya quedó guardado.
+                            {signatureInstructions ?? (
+                                "Recibirás un correo de TuFirma para firmar tu contrato de forma digital. Tu registro ya quedó guardado."
+                            )}
                         </p>
                     </div>
                 </Note>
@@ -305,7 +309,7 @@ export function SuccessScreen({ portal, reservationUuid }: SuccessScreenProps) {
                         title={contractState === "awaiting_external" ? "Falta tu firma en TuFirma" : "Procesando tu contrato…"}
                     >
                         {contractState === "awaiting_external"
-                            ? "Abre el correo de TuFirma y firma tu contrato. Si no lo ves, revisa la carpeta de spam."
+                            ? (signatureInstructions ?? "Abre el correo de TuFirma y firma tu contrato. Si no lo ves, revisa la carpeta de spam.")
                             : "Estamos finalizando tu contrato firmado; podrás descargarlo en un momento."}
                     </FeedbackBanner>
                     {pollStalled && (

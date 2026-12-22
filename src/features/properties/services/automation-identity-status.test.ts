@@ -67,3 +67,23 @@ describe("fila de identidad que no verificó (identity_not_verified)", () => {
         expect(item.canRedispatch).toBe(false)
     })
 })
+
+describe("dispatchBlockedMessage en automation-status (nota backend 2026-12-19)", () => {
+    afterEach(() => vi.restoreAllMocks())
+
+    it("lee el texto en camelCase o snake_case y deja null lo vacío o ajeno", async () => {
+        vi.spyOn(apiClient, "get").mockResolvedValue([
+            { automation_uuid: "a", provider_slug: "sire_colombia", status: "not_started", dispatchBlockedMessage: "  Solo desde el día de salida.  " },
+            { automation_uuid: "b", provider_slug: "sire_colombia", status: "not_started", dispatch_blocked_message: "Ningún huésped aplica." },
+            { automation_uuid: "c", provider_slug: "tra_colombia", status: "not_started", dispatchBlockedMessage: "   " },
+            { automation_uuid: "d", provider_slug: "tra_colombia", status: "not_started", dispatchBlockedMessage: 3 },
+            { automation_uuid: "e", provider_slug: "tra_colombia", status: "not_started" },
+        ])
+
+        const items = await automationService.getReservationStatus("reservation-1")
+
+        expect(items.map((i) => i.dispatchBlockedMessage)).toEqual([
+            "Solo desde el día de salida.", "Ningún huésped aplica.", null, null, null,
+        ])
+    })
+})

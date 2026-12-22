@@ -1253,6 +1253,50 @@ nadie la pedía: **TRA no había reportado ningún huésped en producción.**
     -H "X-Checkin-Verification-Token: $VT" | jq '.formSchema | {user_fields, requiredFields, optionalFields, prefilled: .prefilledData.cityOfResidence}'
   ```
 
+### ⚠️ SIRE por huésped, `dispatchBlockedMessage` y `parameters.movement` — nota 2026-12-19 (backend en producción 19-dic 14:35 COT, plan `20261219_hora-programada-y-sire-por-huesped`; front 2026-12-22 SIN commit; NO verificado por curl)
+
+Aditivo. El portal no cambia.
+
+- **SIRE es por huésped con cualquier disparador.** Antes, con «A una hora
+  programada» o «Al completar el check-in», corría una vez sin huésped y no
+  reportaba a nadie. En `automation-status` llega `isPerGuest: true` y
+  `guests[]` (mismas columnas que las demás por huésped). Un nacional en una
+  SIRE «solo extranjeros» llega con `canDispatch: false`. El `canDispatch` de
+  arriba es `true` solo si algún huésped se puede despachar. El front ya
+  pintaba por huésped con `isPerGuest`: no cambió nada para esto.
+- **`dispatchBlockedMessage`** (string | null) en cada automatización: texto
+  listo de por qué no se ofrece el despacho. Dos casos hoy: la salida a SIRE
+  antes del día de salida («El reporte de salida a SIRE solo se puede enviar
+  desde el día de salida de la reserva.», con `canDispatch: false` también por
+  huésped) y ningún huésped con check-in completo que cumpla el filtro.
+- **Dispatch manual**, 422 nuevos con `code` y `message` listo:
+  `sire_checkout_before_departure` y `no_eligible_guest`. El 422 de «todos
+  los aplicables ya tienen ejecución» sigue sin `code`. El front ya mostraba
+  el `message` de cualquier 422 (`useAutomationStatus`); no se ramifica por
+  `code`.
+- **`parameters.movement`**: `"checkin"` | `"checkout"`, ya lleno en todas las
+  SIRE. En PATCH/`configure`, omitido o vacío = conserva el guardado. En el
+  override de alojamiento → 422 (como `triggerTypes` o `guest_filter`). El
+  front no lo envía en overrides: no está en `getOverrideFieldSchema`. Mostrar
+  «Entrada / Salida» quedó como opcional y NO se hizo.
+
+**Cómo quedó en el front (2026-12-22):**
+- `AutomationStatusItem.dispatchBlockedMessage`, normalizado en
+  `automation-service.ts` (`readBlockedMessage`: camelCase o snake_case,
+  recortado, vacío → `null`).
+- `AutomationStatusItem.tsx`: si hay despacho manual (`canManual`) y ni
+  `canDispatch` ni `canRedispatch`, el texto del backend manda sobre las
+  compuertas calculadas en el front (`getCheckinBlockedMessage` /
+  `getRedispatchBlockedMessage`). Se pinta con el mismo `Note` con candado que
+  esas compuertas, **sin** botón deshabilitado al lado (la nota pedía
+  «junto al botón deshabilitado»; se eligió consistencia con los avisos que ya
+  existían). Pruebas: `AutomationStatusItem.perGuest.test.tsx` y
+  `automation-identity-status.test.ts`.
+- Pregunta del backend (dos despachos del 19-dic, reserva 01a28acd…):
+  respondida. Cada botón usa el `automationUuid` de su fila, un POST por clic;
+  no hay despacho en lote. Código idéntico en los builds de ese día. Sugerido:
+  comparar IP y user agent de las dos peticiones en el log.
+
 ### ✅ Propiedad importada inactiva + envío masivo de links pendientes — contrato 2026-11-28 (front 2026-11-30)
 
 *(Plan de backend `20261128_onboarding-propiedad-importada-inactiva.md`. Motivo:
@@ -1980,6 +2024,69 @@ reintentar — con TuFirma el check-in del principal solo se completa al firmar.
   `providerId` de `hitguest_signature` en `configure` (se ignoraría con un solo
   proveedor). El PUT de la reserva arma `extra` campo a campo: no reenvía
   `digitalContract`. `reservationSpecificData` no se pinta de forma genérica.
+
+### ⚠️ Contratos de TuFirma sin firma: `contractSignature`, reenvío, `statusReason`, `providerName`, `signatureInstructions` — nota 2026-12-20 (plan backend `20261220_contratos-tufirma-sin-firma-seguimiento`; front 2026-12-22 SIN commit; NO verificado por curl)
+
+Textos listos y traducidos; `code` solo para lógica.
+
+**1. `GET /reservations/{uuid}` (y el listado) → `data.contractSignature`**
+(null sin contrato): `provider` (`tufirma`|`hitguest`), `status`
+(`pending`|`completed`|`rejected`|`cancelled`), `statusMessage`,
+`requestedAt`/`signedAt`/`cancelledAt`, `remindersSent` (máx. 3),
+`lastReminderAt`/`nextReminderAt` (null si no queda ninguno), `pmNotifiedAt`,
+`signerEmail`, `canResend`, `resendBlockedMessage`.
+
+**2. `POST /reservations/{uuid}/contract/resend`** `{ email? }`:
+- sin email o el mismo: recordatorio; correo distinto: cancela en TuFirma y
+  manda uno nuevo (gratis; el perfil del huésped NO cambia);
+- `cancelled` de una reserva reactivada: contrato nuevo, gratis;
+- `rejected`: contrato nuevo. **Tras un rechazo del huésped SE COBRA**; tras
+  una falla es gratis. `statusMessage` lo dice.
+- 200 `{message, contractSignature}`. 422 `{message, code, contractSignature}`:
+  `CONTRACT_NOT_PENDING`, `RESERVATION_NOT_LIVE`, `CONTRACT_REMIND_COOLDOWN`
+  (< 5 min), `CONTRACT_NO_SIGNER_EMAIL`, `CONTRACT_RESEND_FAILED`
+  (reintentable), `CONTRACT_INSUFFICIENT_BALANCE`. Email mal escrito →
+  `errors.email`; alojamiento inactivo → el 422 de siempre.
+
+**3. `data.statusReason`** `{code, message}` | null (p. ej.
+`signature_pending`). Cambio de comportamiento: si lo único pendiente es la
+firma, la reserva ya no se abandona a los 3 días de la llegada; espera hasta
+la salida.
+
+**4. Historial de uso:** cada registro trae `providerName` (con quién se
+cobró). Si el huésped rechaza, se devuelve el cobro y `displayMessage` dice
+«Se devolvió el cobro: …» en un registro que NO falló. ⚠️ Abierto, sin
+verificar: el registro sigue `completed` + cobrado, así que el tablero de
+consumo podría contarlo como cobrado. Facturación no se tocó.
+
+**5. Portal:** `GET /checkin/{uuid}` → `contract.signatureInstructions`
+(correo enmascarado, sin link de firma) mientras TuFirma espera. Al completar
+con TuFirma (`pending_signature`), el mismo texto llega en `message` y en
+`signatureInstructions`.
+
+**Cómo quedó en el front (2026-12-22):**
+- `reservations/lib/contract-signature.ts`: `readContractSignature` y
+  `readStatusReason` (camelCase/snake_case; `provider`/`status` desconocido →
+  `null`; `canResend` solo con `=== true`). Mapeados en
+  `reservationsService.getById`. `resendContract(uuid, email?)` con
+  `{unwrapData:false}`.
+- `ContractSignatureCard` (barra lateral de `OperationsPanel`, antes de
+  `CheckinLinkDeliveryCard`): estado, `statusMessage`, fechas, recordatorios,
+  aviso al dueño; «Reenviar contrato» con `canResend`; si no, botón
+  deshabilitado + `resendBlockedMessage`. Diálogo con `signerEmail`
+  precargado; con `rejected` muestra `statusMessage` como aviso antes de
+  enviar. En el 200 pinta el `contractSignature` devuelto y relee la reserva.
+- ⚠️ `ApiError` NO conserva el cuerpo crudo, así que el `contractSignature`
+  de un 422 se pierde: el front relee la reserva (`onStale`) en vez de usarlo.
+  `CONTRACT_NO_SIGNER_EMAIL` → error en el campo; `errors.email` → campo; otro
+  422 → aviso danger.
+- `statusReason.message` → `Note` bajo la fila de estado del panel.
+- Historial: `providerName` en la línea de origen («… · TuFirma»);
+  `displayMessage` también en registros no fallidos.
+- Portal: `readSignatureInstructions` en `SuccessScreen` (las dos ramas de
+  espera) y en el toast de respaldo de `ContractScreen`; texto fijo si no llega.
+- Verificado: pruebas y navegador con backend SIMULADO. El reenvío real NO se
+  ejecutó (puede cobrar).
 
 ### Quién firma
 

@@ -7,7 +7,7 @@ import { useReservationDetail } from "../hooks/useReservationDetail"
 import { UNKNOWN_CHANNEL_LABEL } from "@/lib/reservation-channel"
 import { format } from "date-fns"
 import { es } from "date-fns/locale"
-import { Printer, Edit, ChevronRight, Send, Copy, MessageSquare, Calendar, Home, FileText, Users, Mail, Phone, Moon, DoorOpen, type LucideIcon } from "lucide-react"
+import { Printer, Edit, ChevronRight, Send, Copy, MessageSquare, Calendar, Home, FileText, Users, Mail, Phone, Moon, DoorOpen, Info, type LucideIcon } from "lucide-react"
 import { Icon } from "@/components/ui/icon"
 import { Note } from "@/components/ui/note"
 import { DefinitionItem } from "@/components/ui/definition-list"
@@ -52,6 +52,7 @@ import { AutomationStatusList } from "./automations"
 import { GuestDocumentsCard } from "./GuestDocumentsCard"
 import { PropertyDocumentsCard } from "./PropertyDocumentsCard"
 import { CheckinLinkDeliveryCard } from "./CheckinLinkDeliveryCard"
+import { ContractSignatureCard } from "./ContractSignatureCard"
 import { useCheckinLinkChannels } from "../hooks/useCheckinLinkChannels"
 import { ReservationPriceCard } from "./ReservationPriceCard"
 import { hasUsablePhone, isOtaApplicable } from "../lib/checkin-link-delivery-status"
@@ -357,6 +358,15 @@ export function OperationsPanel({ reservationId }: { reservationId: string }) {
                                     <StatusPill tone={statusMeta.tone}>{statusMeta.label}</StatusPill>
                                 </div>
                             </div>
+
+                            {/* Nota backend 2026-12-20: por qué la reserva está en su
+                                estado (p. ej. abandonada porque nadie firmó el
+                                contrato antes de la salida). Texto listo del backend. */}
+                            {data.statusReason && (
+                                <Note tone="neutral" density="default" icon={Info} className="mt-4 break-words">
+                                    {data.statusReason.message}
+                                </Note>
+                            )}
 
                             {/* Details Row.
                                 Antes cada dato venía en un chip de icono redondeado —
@@ -689,6 +699,12 @@ export function OperationsPanel({ reservationId }: { reservationId: string }) {
                             </dl>
                         </SectionCard>
                     )}
+
+                    <ContractSignatureCard
+                        reservationUuid={reservationId}
+                        signature={data.contractSignature}
+                        onChanged={reload}
+                    />
 
                     <CheckinLinkDeliveryCard
                         reservationUuid={reservationId}

@@ -106,9 +106,16 @@ export function AutomationStatusItem({
     // Why an action is blocked by an unmet checkin gate (null when not blocked).
     // Only relevant for manually-dispatchable automations — otherwise there's no
     // button to explain, so we don't show a "blocked" note either.
-    const blockedMessage = !paused && MANUALLY_DISPATCHABLE_SLUGS.has(item.providerSlug)
-        ? (getCheckinBlockedMessage(item) ?? getRedispatchBlockedMessage(item))
+    //
+    // Nota backend 2026-12-19: si el backend dice por qué no se ofrece el
+    // despacho (salida a SIRE antes del día de salida, ningún huésped elegible),
+    // ese texto manda sobre el que se deduce acá de las compuertas del check-in.
+    const backendBlockedMessage = canManual && !item.canDispatch && !item.canRedispatch
+        ? item.dispatchBlockedMessage
         : null
+    const blockedMessage = backendBlockedMessage ?? (!paused && MANUALLY_DISPATCHABLE_SLUGS.has(item.providerSlug)
+        ? (getCheckinBlockedMessage(item) ?? getRedispatchBlockedMessage(item))
+        : null)
     // item.providerSlug is canonicalized (underscore) upstream in normalizeStatusItem.
     const isPdfReport = item.providerSlug === "pdf_report"
     // `POST .../resend-pdf` recibe el UUID de la AUTOMATIZACIÓN y funciona sin

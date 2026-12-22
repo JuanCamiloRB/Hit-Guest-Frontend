@@ -210,6 +210,12 @@ export interface AutomationStatusItem {
   /** Authoritative flag for the "Redispatch" button. */
   canRedispatch: boolean
   /**
+   * Por qué no se ofrece el despacho, listo para mostrar (nota backend
+   * 2026-12-19): la salida a SIRE antes del día de salida, o ningún huésped
+   * elegible. `null` en cualquier otro caso.
+   */
+  dispatchBlockedMessage: string | null
+  /**
    * Automatización POR HUÉSPED (contrato 2026-10-27 §2.5): disparos
    * `on_guest_checkin_completed` u `on_physical_checkout`, p. ej. SIRE. Su
    * `canDispatch` de arriba significa «hay algún huésped elegible sin
@@ -278,6 +284,12 @@ export interface AutomationUsageRecord {
    * tal cual y manda sobre la traducción local de `lastError`, que es el código
    * para lógica. `null` en registros anteriores a la nota.
    */
+  /**
+   * Con qué proveedor se cobró, ya legible («TuFirma»), nota backend
+   * 2026-12-20. Distinto de `automationName`: un contrato de TuFirma corre
+   * dentro de la automatización «HitGuest Signature».
+   */
+  providerName: string | null
   displayMessage: string | null
   responsePayload: Record<string, unknown> | null
   /**

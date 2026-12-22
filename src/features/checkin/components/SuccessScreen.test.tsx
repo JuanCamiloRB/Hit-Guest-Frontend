@@ -110,3 +110,30 @@ describe("SuccessScreen — TuFirma pendiente NO es un check-in completado", () 
         expect(screen.queryByText("Tu registro quedó guardado")).not.toBeInTheDocument()
     })
 })
+
+describe("SuccessScreen — instrucciones de TuFirma del backend (nota 2026-12-20)", () => {
+    const INSTRUCTIONS = "Te enviamos el contrato a d******@gmail.com desde TuFirma. Si no lo ves en tu bandeja de entrada, revisa la carpeta de correo no deseado."
+
+    it("con la firma pendiente muestra el texto del backend en vez del fijo", () => {
+        render(<SuccessScreen
+            portal={makePortal({
+                contract: { signingProvider: "tufirma", status: "pending", signatureInstructions: `  ${INSTRUCTIONS}  ` } as CheckinPortalResponse["contract"],
+            })}
+            reservationUuid="reservation"
+        />)
+
+        expect(screen.getByText(INSTRUCTIONS)).toBeInTheDocument()
+        expect(screen.queryByText(/Abre el correo de TuFirma y firma tu contrato/)).toBeNull()
+    })
+
+    it("sin texto del backend (null o vacío) queda el fijo", () => {
+        render(<SuccessScreen
+            portal={makePortal({
+                contract: { signingProvider: "tufirma", status: "pending", signatureInstructions: "  " } as CheckinPortalResponse["contract"],
+            })}
+            reservationUuid="reservation"
+        />)
+
+        expect(screen.getByText(/Abre el correo de TuFirma y firma tu contrato/)).toBeInTheDocument()
+    })
+})

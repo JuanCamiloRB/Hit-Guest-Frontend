@@ -3,6 +3,12 @@ import { readUnitListings, type UnitListing } from "../lib/unit-listings"
 import type { InactiveResourceCode } from "@/lib/inactive-resource"
 import { exceedsProxyLimit, prepareImageForUpload } from "@/lib/image-upload"
 import { readSaveCheckinLink, type SaveCheckinLinkOutcome } from "../lib/save-checkin-link"
+import {
+    readContractSignature,
+    readStatusReason,
+    type ContractSignature,
+    type ReservationStatusReason,
+} from "../lib/contract-signature"
 import { useAuthStore } from "@/lib/store/auth-store"
 import { ApiError, toApiErrorResponse, type ApiErrorResponse } from "@/types/api"
 import { API_BASE, CONFIG } from "@/lib/config"
@@ -549,6 +555,10 @@ export interface ReservationDetailData {
     listingInactiveReason?: InactiveResourceCode | null
     /** Qué pasó con el link de check-in por canal (`extra.*`, contrato 2026-09-19 §6). */
     checkinLinkDelivery: CheckinLinkDeliveryStatus
+    /** Estado de la firma del contrato (nota backend 2026-12-20); `null` = sin contrato. */
+    contractSignature: ContractSignature | null
+    /** Por qué la reserva está en su estado, p. ej. `signature_pending`; `null` = no vino. */
+    statusReason: ReservationStatusReason | null
     automationStatus: {
         link: "success" | "pending" | "none"
         checkin: "success" | "pending" | "none"
@@ -674,6 +684,8 @@ export class ReservationsService {
             listingUuid: listing?.uuid ?? null,
             ...readListingInactiveReason(r),
             checkinLinkDelivery: readCheckinLinkDelivery(r.extra),
+            contractSignature: readContractSignature(r.contractSignature ?? r.contract_signature),
+            statusReason: readStatusReason(r.statusReason ?? r.status_reason),
             automationStatus: {
                 link: r.listing ? "success" : "pending",
                 checkin: r.isCheckinCompleted ? "success" : "pending",
@@ -709,6 +721,34 @@ export class ReservationsService {
     async delete(uuid: string): Promise<void> {
         const url = `${API_BASE}/reservations/${uuid}`
         await apiClient.delete<void>(url)
+    }
+
+    /**
+     * POST /reservations/{uuid}/contract/resend — nota backend 2026-12-20.
+     *
+     * Sin `email`, o con el mismo: recuerda al huésped que firme. Con otro
+     * correo: anula el documento en TuFirma y envía uno nuevo a ese correo. Un
+     * contrato cancelado o rechazado se envía de nuevo; tras un RECHAZO se
+     * cobra como un contrato nuevo. El 200 trae el bloque actualizado. Los 422
+     * (`code`: CONTRACT_NOT_PENDING, RESERVATION_NOT_LIVE,
+     * CONTRACT_REMIND_COOLDOWN, CONTRACT_NO_SIGNER_EMAIL, CONTRACT_RESEND_FAILED,
+     * CONTRACT_INSUFFICIENT_BALANCE, o `errors.email`) se propagan con su
+     * `message` listo.
+     */
+    async resendContract(
+        uuid: string,
+        email?: string,
+    ): Promise<{ message: string | null; contractSignature: ContractSignature | null }> {
+        const url = `${API_BASE}/reservations/${encodeURIComponent(uuid)}/contract/resend`
+        const res = await apiClient.post<{ message?: unknown; contractSignature?: unknown; contract_signature?: unknown }>(
+            url,
+            email ? { email } : {},
+            { unwrapData: false },
+        )
+        return {
+            message: typeof res?.message === "string" && res.message.trim() ? res.message.trim() : null,
+            contractSignature: readContractSignature(res?.contractSignature ?? res?.contract_signature),
+        }
     }
 
     /**

@@ -174,3 +174,14 @@ describe("proveedores", () => {
         expect(isExternalProvider(undefined)).toBe(false)
     })
 })
+
+describe("readSignatureInstructions (nota backend 2026-12-20)", () => {
+    it("solo un texto no vacío, recortado", async () => {
+        const { readSignatureInstructions } = await import("./contract-signing")
+        expect(readSignatureInstructions({ signatureInstructions: "  Te enviamos el contrato.  " })).toBe("Te enviamos el contrato.")
+        expect(readSignatureInstructions({ signatureInstructions: "   " })).toBeNull()
+        expect(readSignatureInstructions({ signatureInstructions: 3 })).toBeNull()
+        expect(readSignatureInstructions({ signatureInstructions: null })).toBeNull()
+        expect(readSignatureInstructions(null)).toBeNull()
+    })
+})

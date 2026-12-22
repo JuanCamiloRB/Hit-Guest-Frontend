@@ -16,7 +16,7 @@ const SIRE: Item = {
     automationUuid: "sire", automationName: "SIRE Colombia", providerSlug: "sire_colombia", status: "failed",
     lastError: null, lastRunAt: null, usageRecordId: 99, contractPdfPath: null, wasSuccessful: false,
     lastSuccessAt: null, requiresCheckin: null, redispatchRequiresCheckin: null, canManualDispatch: true,
-    reservationCheckinCompleted: true, mainGuestCheckinCompleted: true, canDispatch: true, canRedispatch: true,
+    reservationCheckinCompleted: true, mainGuestCheckinCompleted: true, canDispatch: true, canRedispatch: true, dispatchBlockedMessage: null,
     isPerGuest: true,
     guests: [
         guest("g-ana", "Ana Pérez", { isMainGuest: true, status: "failed", usageRecordId: 11, canRedispatch: true, lastError: "timeout" }),
@@ -146,5 +146,41 @@ describe("AutomationStatusItem — en pausa por credenciales rechazadas (nota ba
         renderItem({ item, credentialsPaused: true, propertyUuid: "prop-1" })
         const rows = within(screen.getByRole("list", { name: /Huéspedes de/ })).getAllByRole("listitem")
         expect(rows[0]).toHaveTextContent("Completado")
+    })
+})
+
+describe("AutomationStatusItem — dispatchBlockedMessage (nota backend 2026-12-19)", () => {
+    const SALIDA = "El reporte de salida a SIRE solo se puede enviar desde el día de salida de la reserva."
+    const blocked: Item = {
+        ...SIRE,
+        automationName: "SIRE — Check-out",
+        status: "not_started",
+        usageRecordId: null,
+        canDispatch: false,
+        canRedispatch: false,
+        dispatchBlockedMessage: SALIDA,
+        guests: [guest("g-ana", "Ana Pérez", { isMainGuest: true })],
+    }
+
+    it("sin despacho posible, dice por qué con el texto del backend y no ofrece el botón", () => {
+        renderItem({ item: blocked })
+        expect(screen.getByText(SALIDA)).toBeInTheDocument()
+        expect(screen.queryByRole("button", { name: /Despachar/ })).toBeNull()
+    })
+
+    it("el texto del backend manda sobre el aviso que deduce el front del check-in", () => {
+        renderItem({ item: { ...blocked, requiresCheckin: "reservation", reservationCheckinCompleted: false } })
+        expect(screen.getByText(SALIDA)).toBeInTheDocument()
+        expect(screen.queryByText(/deben completar el check-in/)).toBeNull()
+    })
+
+    it("con despacho posible no se muestra aunque llegue texto", () => {
+        renderItem({ item: { ...blocked, canDispatch: true } })
+        expect(screen.queryByText(SALIDA)).toBeNull()
+    })
+
+    it("en un proveedor sin despacho manual no se muestra", () => {
+        renderItem({ item: { ...blocked, canManualDispatch: false } })
+        expect(screen.queryByText(SALIDA)).toBeNull()
     })
 })

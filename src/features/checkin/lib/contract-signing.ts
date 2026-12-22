@@ -114,3 +114,15 @@ export function blocksContractSubmission(
     if (!isMainGuest) return false
     return state === "awaiting_external" || state === "rejected"
 }
+
+/**
+ * Dónde buscar el correo de TuFirma, tal cual lo redacta el backend (nota
+ * 2026-12-20): ya trae el correo enmascarado y el idioma del request. Solo un
+ * texto no vacío; sin él, la pantalla usa su texto fijo.
+ */
+export function readSignatureInstructions(
+    source: { signatureInstructions?: unknown } | null | undefined,
+): string | null {
+    const text = source?.signatureInstructions
+    return typeof text === "string" && text.trim() !== "" ? text.trim() : null
+}

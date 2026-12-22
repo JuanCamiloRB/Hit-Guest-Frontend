@@ -32,7 +32,7 @@ function row(overrides: Partial<AutomationStatusItem>): AutomationStatusItem {
         reservationCheckinCompleted: false,
         mainGuestCheckinCompleted: false,
         canDispatch: false,
-        canRedispatch: false,
+        canRedispatch: false, dispatchBlockedMessage: null,
         ...overrides,
     }
 }
