@@ -293,10 +293,11 @@ const OFF = (): AutomationCell => NONE(OFF_TEXT, "apagada en la propiedad")
 
 function perGuestCell(item: AutomationStatusItem): AutomationCell {
     const counted = item.guests.filter((g) => g.status !== "skipped")
-    const lines = item.guests.map(guestLine)
     // Configurada, pero a ningún huésped le aplica (p. ej. SIRE con nacionales):
     // no es «no configurado».
-    if (counted.length === 0) return { state: "none", summary: "no aplica", lines }
+    if (counted.length === 0) return { state: "none", summary: "no aplica", lines: item.guests.map(guestLine) }
+    // En el detalle solo van los huéspedes a los que aplica (soporte 2026-12-23).
+    const lines = counted.map(guestLine)
     const done = counted.filter((g) => g.status === "completed").length
     const state = combine(counted.map((g) => (isPaused(g) ? "pending" : GUEST_WORD[g.status]?.state ?? "idle")))
     const paused = counted.some(isPaused) || isPaused(item)

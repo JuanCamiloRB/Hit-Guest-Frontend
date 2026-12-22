@@ -103,6 +103,11 @@ export function AutomationStatusItem({
     // su propio `usageRecordId`, en su fila. Arriba solo queda «despachar los
     // pendientes», que el backend reparte entre los huéspedes elegibles.
     const perGuest = item.isPerGuest && item.guests.length > 0
+    // Pedido de soporte 2026-12-23: en la tarjeta solo van los huéspedes a los
+    // que la automatización aplica. Un `skipped` (p. ej. un nacional en una SIRE
+    // «solo extranjeros») no le dice nada al PM; si no queda nadie, habla el
+    // aviso del backend (`dispatchBlockedMessage`).
+    const shownGuests = perGuest ? item.guests.filter((guest) => guest.status !== "skipped") : []
     // Why an action is blocked by an unmet checkin gate (null when not blocked).
     // Only relevant for manually-dispatchable automations — otherwise there's no
     // button to explain, so we don't show a "blocked" note either.
@@ -155,9 +160,9 @@ export function AutomationStatusItem({
                 </p>
             )}
 
-            {perGuest && (
+            {shownGuests.length > 0 && (
                 <ul className="space-y-2 border-t border-rule pt-3" aria-label={`Huéspedes de ${title}`}>
-                    {item.guests.map((guest) => (
+                    {shownGuests.map((guest) => (
                         <GuestRow
                             key={guest.guestUuid}
                             item={item}

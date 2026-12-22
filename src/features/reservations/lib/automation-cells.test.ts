@@ -128,7 +128,8 @@ describe("estados de una automatización", () => {
         expect(cell.count).toEqual({ done: 1, total: 2 })
         // Un huésped ya reportado y otro sin empezar: EN CURSO, no «todavía no corre».
         expect(cell.state).toBe("pending")
-        expect(cell.lines.map((l) => l.text)).toEqual(["Ana · reportado", "Acompañante · todavía no", "Luis · no aplica"])
+        // Luis (no aplica) no se lista: en el detalle solo van los que se reportan.
+        expect(cell.lines.map((l) => l.text)).toEqual(["Ana · reportado", "Acompañante · todavía no"])
     })
 
     it("sin el estado todavía (items undefined), las celdas que dependen de él son null (cargando)", () => {
@@ -336,7 +337,7 @@ describe("auditoría 2026-11-19 — lo que el dato no dice no se afirma", () => 
         expect(before).toMatchObject({ state: "idle", count: { done: 0, total: 1 } })
         const after = buildAutomationCells(src({ items: [sire("completed")] })).sireIn!
         expect(after).toMatchObject({ state: "success", count: { done: 1, total: 1 } })
-        expect(after.lines.map((l) => l.text)).toEqual(["Brenda · reportado", "Jhonatan · no aplica"])
+        expect(after.lines.map((l) => l.text)).toEqual(["Brenda · reportado"])
     })
 
     it("dos filas para la misma columna: un fallo de cualquiera manda (no se esconde detrás de la primera)", () => {

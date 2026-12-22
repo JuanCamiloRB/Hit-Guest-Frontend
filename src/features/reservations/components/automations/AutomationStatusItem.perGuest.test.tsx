@@ -43,15 +43,27 @@ function renderItem(over: Partial<Parameters<typeof AutomationStatusItem>[0]> = 
 }
 
 describe("AutomationStatusItem — automatización por huésped (contrato 2026-10-27 §2.4–2.5)", () => {
-    it("una subfila por huésped, con su estado; `skipped` es «No aplica», no error ni pendiente", () => {
+    it("una subfila por huésped al que aplica, con su estado; el `skipped` no se lista", () => {
         renderItem()
         const list = screen.getByRole("list", { name: /Huéspedes de/ })
         const rows = within(list).getAllByRole("listitem")
-        expect(rows).toHaveLength(3)
+        expect(rows).toHaveLength(2)
         expect(rows[0]).toHaveTextContent("Ana Pérez")
         expect(rows[0]).toHaveTextContent("Titular")
         expect(rows[0]).toHaveTextContent("Fallido")
-        expect(rows[2]).toHaveTextContent("No aplica")
+        expect(rows[1]).toHaveTextContent("Luis Gómez")
+        expect(screen.queryByText("Carla Ortiz")).not.toBeInTheDocument()
+    })
+
+    // Soporte 2026-12-23 (reserva de Jessica): todos nacionales en una SIRE
+    // «solo extranjeros». Sin nombres; queda el aviso del backend.
+    it("si a ningún huésped le aplica, no hay lista y habla el aviso del backend", () => {
+        const message = "Esta automatización no aplica a ningún huésped de la reserva con el check-in completo."
+        renderItem({ item: { ...SIRE, status: "not_started", canDispatch: false, canRedispatch: false, dispatchBlockedMessage: message,
+            guests: [guest("g-1", "Claudia Gómez", { status: "skipped" }), guest("g-2", "Albeiro Gómez", { status: "skipped" })] } })
+        expect(screen.queryByRole("list", { name: /Huéspedes de/ })).not.toBeInTheDocument()
+        expect(screen.queryByText("Claudia Gómez")).not.toBeInTheDocument()
+        expect(screen.getByText(message)).toBeInTheDocument()
     })
 
     it("cada huésped tiene SU acción, según los permisos del backend", async () => {
