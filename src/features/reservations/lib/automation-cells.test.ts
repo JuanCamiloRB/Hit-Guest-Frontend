@@ -326,6 +326,19 @@ describe("auditoría 2026-11-19 — lo que el dato no dice no se afirma", () => 
         expect(cellAccessibleName("sireIn", cell)).toBe("SIRE in: no aplica")
     })
 
+    // Caso de soporte 2026-12-23 (reserva de Brenda): una extranjera y un
+    // colombiano en una SIRE «solo extranjeros». Con el nacional en `skipped`,
+    // la cuenta es de UNO y se pone verde cuando ese uno sale bien.
+    it("SIRE con un nacional en «no aplica»: cuenta solo al extranjero, 0/1 sin enviar y 1/1 en verde al enviarse", () => {
+        const sire = (status: string) => item({ providerSlug: "sire_colombia", automationName: "SIRE Colombia — Check-in", status: "not_started", isPerGuest: true,
+            guests: [guest("Brenda", status), guest("Jhonatan", "skipped")] })
+        const before = buildAutomationCells(src({ items: [sire("not_started")] })).sireIn!
+        expect(before).toMatchObject({ state: "idle", count: { done: 0, total: 1 } })
+        const after = buildAutomationCells(src({ items: [sire("completed")] })).sireIn!
+        expect(after).toMatchObject({ state: "success", count: { done: 1, total: 1 } })
+        expect(after.lines.map((l) => l.text)).toEqual(["Brenda · reportado", "Jhonatan · no aplica"])
+    })
+
     it("dos filas para la misma columna: un fallo de cualquiera manda (no se esconde detrás de la primera)", () => {
         const cells = buildAutomationCells(src({ items: [item({ status: "completed" }), item({ status: "failed" })] }))
         expect(cells.tra!.state).toBe("failed")
