@@ -753,7 +753,7 @@ Responde el análisis del 2026-10-13 que sigue abajo y lo reemplaza. Ese anális
   - ¿Volver a `"property"` exige las credenciales en la misma petición?
   - ¿`credentials_missing` llega exacto?
 
-### ⚠️ Credenciales rechazadas por el proveedor — nota 2026-11-11 (backend en rama `feat/aviso-credenciales-rechazadas`, plan `20261111_aviso-credenciales-rechazadas.md`; registrada 2026-11-16; front implementado 2026-11-16 SIN commit; NO verificado por curl ni confirmado su despliegue)
+### ⚠️ Credenciales rechazadas por el proveedor — nota 2026-11-11 (backend en rama `feat/aviso-credenciales-rechazadas`, plan `20261111_aviso-credenciales-rechazadas.md`; registrada 2026-11-16; front implementado 2026-11-16, commit `5fc25cb`; NO verificado por curl ni confirmado su despliegue)
 
 - **Qué hace el backend:** al primer rechazo pausa ESA configuración (automatización de la propiedad, override del alojamiento o integración Kunas). Mientras está en pausa ninguna reserva llama al proveedor ni cobra. Correo al PM al primer rechazo y luego uno diario. La pausa se levanta solo al volver a guardar credenciales en HIT, y entonces reanuda las reservas en espera.
 - **Campo nuevo `credentialsStatus`** (`null` = sin pausa) en `GET /property-automations/{uuid}`, `GET /properties/{uuid}/automations`, la respuesta de `configure`, `GET /listing-automation-overrides/{uuid}`, `GET /listings/{uuid}/automation-overrides`, `GET /kunas-pms/integration` y `GET /integrations`. Forma: `{status: "rejected", reason, providerMessage: string|null, since: ISO}`.
@@ -1253,7 +1253,7 @@ nadie la pedía: **TRA no había reportado ningún huésped en producción.**
     -H "X-Checkin-Verification-Token: $VT" | jq '.formSchema | {user_fields, requiredFields, optionalFields, prefilled: .prefilledData.cityOfResidence}'
   ```
 
-### ⚠️ SIRE por huésped, `dispatchBlockedMessage` y `parameters.movement` — nota 2026-12-19 (backend en producción 19-dic 14:35 COT, plan `20261219_hora-programada-y-sire-por-huesped`; front 2026-12-22 SIN commit; NO verificado por curl)
+### ⚠️ SIRE por huésped, `dispatchBlockedMessage` y `parameters.movement` — nota 2026-12-19 (backend en producción 19-dic 14:35 COT, plan `20261219_hora-programada-y-sire-por-huesped`; front 2026-12-22, commit `a830cf3`; NO verificado por curl)
 
 Aditivo. El portal no cambia.
 
@@ -1297,7 +1297,7 @@ Aditivo. El portal no cambia.
   no hay despacho en lote. Código idéntico en los builds de ese día. Sugerido:
   comparar IP y user agent de las dos peticiones en el log.
 
-### ⚠️ SIRE: quién aparece en `guests[]`, `statusMessage` y `lastErrorMessage` por huésped — nota 2026-12-22 (backend en producción 22-dic 19:51 COT; front 2026-12-24 SIN commit; NO verificado por curl)
+### ⚠️ SIRE: quién aparece en `guests[]`, `statusMessage` y `lastErrorMessage` por huésped — nota 2026-12-22 (backend en producción 22-dic 19:51 COT; front 2026-12-24, commit `be78c70`; NO verificado por curl)
 
 Motivo: soporte del 23-dic (reservas de Brenda, Jessica y Carolina). El front
 contaba como «a reportar» a nacionales que en realidad no aplicaban.
@@ -2076,7 +2076,7 @@ reintentar — con TuFirma el check-in del principal solo se completa al firmar.
   proveedor). El PUT de la reserva arma `extra` campo a campo: no reenvía
   `digitalContract`. `reservationSpecificData` no se pinta de forma genérica.
 
-### ⚠️ Contratos de TuFirma sin firma: `contractSignature`, reenvío, `statusReason`, `providerName`, `signatureInstructions` — nota 2026-12-20 (plan backend `20261220_contratos-tufirma-sin-firma-seguimiento`; front 2026-12-22 SIN commit; NO verificado por curl)
+### ⚠️ Contratos de TuFirma sin firma: `contractSignature`, reenvío, `statusReason`, `providerName`, `signatureInstructions` — nota 2026-12-20 (plan backend `20261220_contratos-tufirma-sin-firma-seguimiento`; front 2026-12-22, commit `a830cf3`; NO verificado por curl)
 
 Textos listos y traducidos; `code` solo para lógica.
 
