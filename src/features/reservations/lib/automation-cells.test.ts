@@ -119,9 +119,9 @@ describe("estados de una automatización", () => {
         const sire = item({
             providerSlug: "sire_colombia", automationName: "SIRE Colombia — Check-in", status: "pending", isPerGuest: true,
             guests: [
-                { guestUuid: "g1", name: "Ana", isMainGuest: true, checkinCompleted: true, status: "completed", usageRecordId: 1, lastError: null, lastRunAt: null, canDispatch: false, canRedispatch: false },
-                { guestUuid: "g2", name: "", isMainGuest: false, checkinCompleted: false, status: "not_started", usageRecordId: null, lastError: null, lastRunAt: null, canDispatch: false, canRedispatch: false },
-                { guestUuid: "g3", name: "Luis", isMainGuest: false, checkinCompleted: true, status: "skipped", usageRecordId: null, lastError: null, lastRunAt: null, canDispatch: false, canRedispatch: false },
+                { guestUuid: "g1", name: "Ana", isMainGuest: true, checkinCompleted: true, status: "completed", usageRecordId: 1, lastError: null, lastErrorMessage: null, statusMessage: null, lastRunAt: null, canDispatch: false, canRedispatch: false },
+                { guestUuid: "g2", name: "", isMainGuest: false, checkinCompleted: false, status: "not_started", usageRecordId: null, lastError: null, lastErrorMessage: null, statusMessage: null, lastRunAt: null, canDispatch: false, canRedispatch: false },
+                { guestUuid: "g3", name: "Luis", isMainGuest: false, checkinCompleted: true, status: "skipped", usageRecordId: null, lastError: null, lastErrorMessage: null, statusMessage: null, lastRunAt: null, canDispatch: false, canRedispatch: false },
             ],
         })
         const cell = buildAutomationCells(src({ items: [sire] })).sireIn!
@@ -288,8 +288,8 @@ describe("formatMoment y severidad", () => {
 })
 
 describe("auditoría 2026-11-19 — lo que el dato no dice no se afirma", () => {
-    const guest = (name: string, status: string, lastError: string | null = null) => ({
-        guestUuid: name, name, isMainGuest: false, checkinCompleted: true, status, usageRecordId: null, lastError, lastRunAt: null, canDispatch: false, canRedispatch: false,
+    const guest = (name: string, status: string, lastError: string | null = null, over: Partial<AutomationStatusItem["guests"][number]> = {}) => ({
+        guestUuid: name, name, isMainGuest: false, checkinCompleted: true, status, statusMessage: null, usageRecordId: null, lastError, lastErrorMessage: null, lastRunAt: null, canDispatch: false, canRedispatch: false, ...over,
     }) as AutomationStatusItem["guests"][number]
 
     it("un estado de entrega que el contrato no documenta (bounced) NO sale verde: pide revisión", () => {
@@ -338,6 +338,14 @@ describe("auditoría 2026-11-19 — lo que el dato no dice no se afirma", () => 
         const after = buildAutomationCells(src({ items: [sire("completed")] })).sireIn!
         expect(after).toMatchObject({ state: "success", count: { done: 1, total: 1 } })
         expect(after.lines.map((l) => l.text)).toEqual(["Brenda · reportado"])
+    })
+
+    // Nota de backend 2026-12-22: textos redactados por el backend.
+    it("SIRE: el error de un huésped usa `lastErrorMessage` antes que el código", () => {
+        const text = "SIRE no se envió porque el huésped no tiene el check-in completo en esta reserva. Se puede reintentar cuando lo complete."
+        const sire = item({ providerSlug: "sire_colombia", automationName: "SIRE Colombia — Check-in", status: "failed", isPerGuest: true,
+            guests: [guest("Ana", "failed", "sire_guest_checkin_not_completed", { lastErrorMessage: text })] })
+        expect(buildAutomationCells(src({ items: [sire] })).sireIn!.lines[0].text).toBe(`Ana · falló: ${text}`)
     })
 
     it("dos filas para la misma columna: un fallo de cualquiera manda (no se esconde detrás de la primera)", () => {

@@ -101,7 +101,7 @@ describe("useAutomationStatus polling lifecycle", () => {
 describe("despacho por huésped (contrato 2026-10-27 §2.4–2.5)", () => {
     const guest = (uuid: string, over: Partial<AutomationGuestStatus> = {}): AutomationGuestStatus => ({
         guestUuid: uuid, name: uuid, isMainGuest: false, checkinCompleted: true, status: "not_started",
-        usageRecordId: null, lastError: null, lastRunAt: null, canDispatch: true, canRedispatch: false, ...over,
+        statusMessage: null, usageRecordId: null, lastError: null, lastErrorMessage: null, lastRunAt: null, canDispatch: true, canRedispatch: false, ...over,
     })
     const sire = (guests: AutomationGuestStatus[]): AutomationStatusItem => ({
         automationUuid: "sire", automationName: "SIRE", providerSlug: "sire_colombia", status: "not_started",
@@ -164,7 +164,7 @@ describe("useAutomationStatus — credenciales rechazadas (nota backend 2026-11-
         expect(hasPendingWork([base({ lastError: "credentials_rejected" })])).toBe(false)
         const guestPaused: AutomationGuestStatus = {
             guestUuid: "g-1", name: "Ana", isMainGuest: true, checkinCompleted: true, status: "pending",
-            usageRecordId: null, lastError: "credentials_rejected", lastRunAt: null, canDispatch: false, canRedispatch: false,
+            statusMessage: null, usageRecordId: null, lastError: "credentials_rejected", lastErrorMessage: null, lastRunAt: null, canDispatch: false, canRedispatch: false,
         }
         expect(hasPendingWork([base({ status: "not_started", isPerGuest: true, guests: [guestPaused] })])).toBe(false)
         // Una pendiente de verdad sigue sondeando.

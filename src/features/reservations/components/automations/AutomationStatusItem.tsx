@@ -108,6 +108,10 @@ export function AutomationStatusItem({
     // «solo extranjeros») no le dice nada al PM; si no queda nadie, habla el
     // aviso del backend (`dispatchBlockedMessage`).
     const shownGuests = perGuest ? item.guests.filter((guest) => guest.status !== "skipped") : []
+    // Los que no aplican no van en la lista, pero tampoco desaparecen: una línea
+    // gris con el porqué del backend. Así sigue a la vista el caso que pide
+    // acción («falta la nacionalidad del huésped»), sin distinguirlo por el texto.
+    const skippedGuests = perGuest ? item.guests.filter((guest) => guest.status === "skipped") : []
     // Why an action is blocked by an unmet checkin gate (null when not blocked).
     // Only relevant for manually-dispatchable automations — otherwise there's no
     // button to explain, so we don't show a "blocked" note either.
@@ -180,6 +184,18 @@ export function AutomationStatusItem({
                 </ul>
             )}
 
+            {skippedGuests.length > 0 && (
+                <ul className={cn("space-y-0.5", shownGuests.length === 0 && "border-t border-rule pt-3")} aria-label={`Huéspedes a los que no aplica ${title}`}>
+                    {skippedGuests.map((guest) => (
+                        <li key={guest.guestUuid} className="break-words text-xs text-ink-3">
+                            <span className="font-medium text-ink-2">{guest.name}</span>
+                            {" · "}
+                            {guest.statusMessage ?? GUEST_STATUS_META.skipped.label}
+                        </li>
+                    ))}
+                </ul>
+            )}
+
             {paused ? (
                 <FeedbackBanner
                     tone="danger"
@@ -218,7 +234,7 @@ export function AutomationStatusItem({
                 </Button>
             )}
 
-            <div className="mt-auto flex items-center justify-between gap-2 pt-1">
+            <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1">
                 <Button type="button" variant="ghost" size="sm" onClick={() => onViewHistory(item)}>
                     <Icon icon={History} />
                     Ver historial
@@ -313,16 +329,23 @@ function GuestRow({
     const inCooldown = cooldownLeft > 0
     const isRedispatching = redispatchingKeys.has(key)
     const isDispatching = dispatchingKeys.has(key)
-    const failure = guest.status === "failed" && !guestPaused ? errorMessage(guest.lastError) : null
+    // El texto que redacta el backend manda; la tabla de códigos queda para los
+    // registros anteriores a la nota (un código desconocido salía crudo).
+    const failure = guest.status === "failed" && !guestPaused ? (guest.lastErrorMessage ?? errorMessage(guest.lastError)) : null
 
     return (
         <Surface as="li" tone="sunk" className="space-y-1.5 px-3 py-2">
-            <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
+            {/* Si el nombre no cabe junto al estado y la acción, estos bajan de
+                línea: el nombre es el dato, no se recorta a «Bre…». */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0 flex-1 basis-28">
                     <p className="truncate text-xs font-semibold text-ink">
                         {guest.name}
                         {guest.isMainGuest && <span className="ml-1.5 font-normal text-ink-3">· Titular</span>}
                     </p>
+                    {guest.statusMessage && (
+                        <p className="break-words text-xs text-ink-3">{guest.statusMessage}</p>
+                    )}
                     {!guest.checkinCompleted && (
                         <p className="text-xs text-ink-3">Check-in sin terminar</p>
                     )}

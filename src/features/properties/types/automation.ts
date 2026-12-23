@@ -235,9 +235,18 @@ export interface AutomationGuestStatus {
   isMainGuest: boolean
   checkinCompleted: boolean
   status: AutomationGuestLiveStatus
+  /**
+   * Por qué el huésped está en ese estado, redactado por el backend (nota
+   * 2026-12-22): «No aplica: es solo para huéspedes extranjeros.», «No se envía:
+   * falta la nacionalidad del huésped.». `null` = nada que mostrar.
+   */
+  statusMessage: string | null
   /** Para reintentar a ESTE huésped. */
   usageRecordId: number | null
+  /** Código del último error, para lógica. */
   lastError: string | null
+  /** El mismo error en palabras, redactado por el backend; manda sobre la traducción local. */
+  lastErrorMessage: string | null
   lastRunAt: string | null
   /** Autoritativos (backend): nunca se infieren del estado. */
   canDispatch: boolean

@@ -8,7 +8,7 @@ import type { AutomationGuestStatus, AutomationStatusItem as Item } from "@/feat
 function guest(uuid: string, name: string, over: Partial<AutomationGuestStatus> = {}): AutomationGuestStatus {
     return {
         guestUuid: uuid, name, isMainGuest: false, checkinCompleted: true, status: "not_started",
-        usageRecordId: null, lastError: null, lastRunAt: null, canDispatch: false, canRedispatch: false, ...over,
+        statusMessage: null, usageRecordId: null, lastError: null, lastErrorMessage: null, lastRunAt: null, canDispatch: false, canRedispatch: false, ...over,
     }
 }
 
@@ -43,7 +43,7 @@ function renderItem(over: Partial<Parameters<typeof AutomationStatusItem>[0]> = 
 }
 
 describe("AutomationStatusItem — automatización por huésped (contrato 2026-10-27 §2.4–2.5)", () => {
-    it("una subfila por huésped al que aplica, con su estado; el `skipped` no se lista", () => {
+    it("una subfila por huésped al que aplica, con su estado; el `skipped` va aparte, en una línea", () => {
         renderItem()
         const list = screen.getByRole("list", { name: /Huéspedes de/ })
         const rows = within(list).getAllByRole("listitem")
@@ -52,17 +52,61 @@ describe("AutomationStatusItem — automatización por huésped (contrato 2026-1
         expect(rows[0]).toHaveTextContent("Titular")
         expect(rows[0]).toHaveTextContent("Fallido")
         expect(rows[1]).toHaveTextContent("Luis Gómez")
-        expect(screen.queryByText("Carla Ortiz")).not.toBeInTheDocument()
+        expect(within(list).queryByText("Carla Ortiz")).not.toBeInTheDocument()
+        // Sin texto del backend, la línea dice «No aplica».
+        const skipped = screen.getByRole("list", { name: /a los que no aplica/ })
+        expect(within(skipped).getByRole("listitem")).toHaveTextContent("Carla Ortiz · No aplica")
+    })
+
+    // Nota de backend 2026-12-22: el porqué de cada `skipped` llega redactado.
+    // El caso que pide acción (falta la nacionalidad) se ve igual que los demás:
+    // el front no los distingue por el texto.
+    it("cada huésped que no aplica muestra el porqué del backend", () => {
+        renderItem({ item: { ...SIRE, guests: [
+            guest("g-b", "Brenda Ruiz", { isMainGuest: true }),
+            guest("g-j", "Jhonatan Díaz", { status: "skipped", statusMessage: "No aplica: es solo para huéspedes extranjeros." }),
+            guest("g-c", "Carolina Ríos", { status: "skipped", statusMessage: "No se envía: falta la nacionalidad del huésped." }),
+        ] } })
+        expect(within(screen.getByRole("list", { name: /Huéspedes de/ })).getAllByRole("listitem")).toHaveLength(1)
+        const lines = within(screen.getByRole("list", { name: /a los que no aplica/ })).getAllByRole("listitem")
+        expect(lines.map((li) => li.textContent)).toEqual([
+            "Jhonatan Díaz · No aplica: es solo para huéspedes extranjeros.",
+            "Carolina Ríos · No se envía: falta la nacionalidad del huésped.",
+        ])
+        expect(screen.queryByRole("button", { name: /para (Jhonatan|Carolina)/ })).toBeNull()
+    })
+
+    it("un huésped listado con `statusMessage` lo muestra bajo su nombre", () => {
+        renderItem({ item: { ...SIRE, guests: [guest("g-1", "Ana Pérez", { statusMessage: "Esperando a que termine el check-in." })] } })
+        const row = within(screen.getByRole("list", { name: /Huéspedes de/ })).getByRole("listitem")
+        expect(row).toHaveTextContent("Esperando a que termine el check-in.")
+    })
+
+    // El código nuevo `sire_guest_checkin_not_completed` no está en la tabla
+    // local: sin el texto del backend se habría visto crudo.
+    it("el error de un huésped usa el texto del backend antes que la traducción local", () => {
+        const text = "SIRE no se envió porque el huésped no tiene el check-in completo en esta reserva. Se puede reintentar cuando lo complete."
+        renderItem({ item: { ...SIRE, guests: [guest("g-1", "Ana Pérez", { status: "failed", canRedispatch: true, usageRecordId: 1,
+            lastError: "sire_guest_checkin_not_completed", lastErrorMessage: text })] } })
+        expect(screen.getByText(text)).toBeInTheDocument()
+        expect(screen.queryByText("sire_guest_checkin_not_completed")).not.toBeInTheDocument()
+    })
+
+    it("sin texto del backend, el error del huésped sigue saliendo de la traducción local", () => {
+        renderItem({ item: { ...SIRE, guests: [guest("g-1", "Ana Pérez", { status: "failed", lastError: "insufficient_balance" })] } })
+        expect(screen.getByText(/Saldo insuficiente/)).toBeInTheDocument()
     })
 
     // Soporte 2026-12-23 (reserva de Jessica): todos nacionales en una SIRE
     // «solo extranjeros». Sin nombres; queda el aviso del backend.
-    it("si a ningún huésped le aplica, no hay lista y habla el aviso del backend", () => {
+    it("si a ningún huésped le aplica, no hay lista de reporte y habla el aviso del backend", () => {
         const message = "Esta automatización no aplica a ningún huésped de la reserva con el check-in completo."
         renderItem({ item: { ...SIRE, status: "not_started", canDispatch: false, canRedispatch: false, dispatchBlockedMessage: message,
             guests: [guest("g-1", "Claudia Gómez", { status: "skipped" }), guest("g-2", "Albeiro Gómez", { status: "skipped" })] } })
         expect(screen.queryByRole("list", { name: /Huéspedes de/ })).not.toBeInTheDocument()
-        expect(screen.queryByText("Claudia Gómez")).not.toBeInTheDocument()
+        // Los nombres siguen, en gris, con su «No aplica»; el aviso del backend manda.
+        const lines = within(screen.getByRole("list", { name: /a los que no aplica/ })).getAllByRole("listitem")
+        expect(lines.map((li) => li.textContent)).toEqual(["Claudia Gómez · No aplica", "Albeiro Gómez · No aplica"])
         expect(screen.getByText(message)).toBeInTheDocument()
     })
 

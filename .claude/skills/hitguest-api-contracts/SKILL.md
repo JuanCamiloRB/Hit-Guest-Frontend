@@ -1297,6 +1297,57 @@ Aditivo. El portal no cambia.
   no hay despacho en lote. Código idéntico en los builds de ese día. Sugerido:
   comparar IP y user agent de las dos peticiones en el log.
 
+### ⚠️ SIRE: quién aparece en `guests[]`, `statusMessage` y `lastErrorMessage` por huésped — nota 2026-12-22 (backend en producción 22-dic 19:51 COT; front 2026-12-24 SIN commit; NO verificado por curl)
+
+Motivo: soporte del 23-dic (reservas de Brenda, Jessica y Carolina). El front
+contaba como «a reportar» a nacionales que en realidad no aplicaban.
+
+- **Cómo arma el backend `guests[]`** en una automatización por huésped (SIRE),
+  en este orden:
+  1. Si el huésped ya tiene ejecución, va el estado de esa ejecución.
+  2. Si el filtro lo excluye, va `status: "skipped"` con `statusMessage`
+     («No aplica: es solo para huéspedes extranjeros.»).
+  3. En «solo extranjeros», si no se conoce la nacionalidad y el check-in no
+     terminó, **el huésped no aparece**.
+  4. En cualquier otro caso, `not_started`.
+- **Caso raro**: check-in completo pero sin nacionalidad → `skipped` con «No se
+  envía: falta la nacionalidad del huésped.». Ese caso sí pide acción, pero el
+  front **no** lo distingue por el texto: se muestra igual que los demás
+  skipped.
+- **`statusMessage`** (string | null) en cada huésped: el porqué de su estado.
+- **`lastErrorMessage`** (string | null) en cada huésped: el último error ya
+  redactado. Manda sobre la traducción local de `lastError`.
+- **Código nuevo en el historial**: `sire_guest_checkin_not_completed`. Su
+  texto llega en `displayMessage` / `lastErrorMessage`. No está en
+  `ERROR_CODE_LABELS`: sin el texto del backend, `errorMessage()` lo mostraba
+  crudo.
+- **Corrección de soporte**: Carolina sí tenía nacionalidad conocida
+  (colombiana, se identificó con cédula) y por eso es `skipped`. El campo de
+  «Editar reserva» solo lee `extra.guest_country` de cuando se creó la
+  reserva; no es la nacionalidad verificada.
+
+**Cómo quedó en el front (2026-12-24):**
+- `AutomationGuestStatus.statusMessage` y `.lastErrorMessage`, normalizados en
+  `readAutomationGuests`. Aceptan camelCase o snake_case, se recortan, y un
+  valor vacío o que no es texto queda en `null`.
+- `AutomationStatusItem.tsx`:
+  - la lista de reporte sigue mostrando solo a los no-skipped (48b2ce5);
+  - debajo va una línea gris por skipped («Nombre · statusMessage», o «No
+    aplica» si no hay texto), sin acciones;
+  - un huésped listado muestra su `statusMessage` bajo el nombre;
+  - el error del huésped es `lastErrorMessage ?? errorMessage(lastError)`.
+- `automation-cells.ts` (`guestLine`): usa la misma preferencia para el error.
+  El `statusMessage` de los skipped NO va a la celda: una celda en estado
+  `none` («no aplica») es un `StatusTile` deshabilitado y no abre detalle
+  (`AutomationCellView` en `columns.tsx`). Comprobado en Chrome el 2026-12-24.
+- Arreglo de layout en el mismo archivo: el pie y la fila del huésped usan
+  `flex-wrap`. Antes, a 1366 y 390 px, «Despachar pendientes» se salía de la
+  tarjeta y el nombre se recortaba a «Bre…».
+- Pruebas: `automation-guests.test.ts`,
+  `AutomationStatusItem.perGuest.test.tsx` y `automation-cells.test.ts`; las
+  mutaciones fallan las pruebas. Recorrido en Chrome (lista de Operaciones y
+  panel) con la API simulada.
+
 ### ✅ Propiedad importada inactiva + envío masivo de links pendientes — contrato 2026-11-28 (front 2026-11-30)
 
 *(Plan de backend `20261128_onboarding-propiedad-importada-inactiva.md`. Motivo:

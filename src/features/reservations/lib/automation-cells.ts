@@ -259,7 +259,8 @@ function guestLine(guest: AutomationGuestStatus): DetailLine {
     const who = guest.name?.trim() || (guest.isMainGuest ? "Huésped principal" : "Acompañante")
     if (isPaused(guest)) return { state: "pending", text: `${who} · en pausa: el proveedor rechazó las credenciales` }
     const meta = GUEST_WORD[guest.status] ?? { state: "idle" as const, word: String(guest.status) }
-    const why = guest.status === "failed" ? readableError(guest.lastError) : null
+    // El texto que redacta el backend manda; la traducción local queda de respaldo.
+    const why = guest.status === "failed" ? (guest.lastErrorMessage ?? readableError(guest.lastError)) : null
     return { state: meta.state, text: `${who} · ${meta.word}${why ? `: ${why}` : ""}` }
 }
 
