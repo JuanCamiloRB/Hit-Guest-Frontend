@@ -1348,6 +1348,46 @@ contaba como «a reportar» a nacionales que en realidad no aplicaban.
   mutaciones fallan las pruebas. Recorrido en Chrome (lista de Operaciones y
   panel) con la API simulada.
 
+### ⚠️ `status: "blocked"` en `automation-status` — nota 2026-12-24 (backend en producción; front 2026-12-25, commit `09ec640`; NO verificado por curl)
+
+Motivo: soporte del 24-dic (reserva 356, Victor Hugo, Casa de Pinos). La TRA
+programada de las 22:00 no salió porque faltaba el check-in, y la celda seguía
+en blanco («todavía no corre»): el despachador saltaba en silencio.
+
+- **Cuándo**: una programada (hora del día o check-out físico) que ya debía
+  salir y algo la frena.
+- **Forma**: `status: "blocked"`; `lastError` = `checkin_not_completed` |
+  `main_guest_checkin_not_completed` | `listing_inactive` | `property_inactive`;
+  `lastErrorMessage` con el texto listo («1 de 10 huéspedes…»).
+- Es **calculado**: sin `usageRecordId` ni `lastRunAt`, `canRedispatch: false`.
+  Se quita solo cuando se completa lo que falta, y ahí sale sola.
+- `guests[]`: las filas sin registro «vienen igual»; `skipped` se mantiene.
+  ⚠️ Ambiguo si una fila de huésped puede llegar en `blocked`: el front acepta
+  las dos cosas.
+- `canDispatch` y `dispatchBlockedMessage` no cambian.
+- ❌ **Lo que rompía** (antes del arreglo): `normalizeStatusItem` dejaba pasar
+  cualquier `status`, `STATUS_META["blocked"]` era `undefined` y `meta.tone`
+  lanzaba `TypeError`: el panel de automatizaciones de la reserva se caía.
+
+**Cómo quedó en el front (2026-12-25):**
+- `AutomationLiveStatus` incluye `blocked`. `normalizeStatusItem` y
+  `readAutomationGuests` solo aceptan estados conocidos (`LIVE_STATUSES`); uno
+  nuevo se lee como `not_started`, nunca tumba el panel.
+- `AutomationStatusItem.lastErrorMessage` (camelCase o snake_case, recortado,
+  vacío → `null`). Manda sobre `errorMessage(lastError)` también en `failed`.
+- Panel: pastilla «Bloqueada» (`danger`) y aviso con
+  `lastErrorMessage ?? errorMessage(lastError)`, también en las por huésped.
+  Sin Reintentar. Una fila de huésped `blocked` muestra «Bloqueada» y su
+  porqué. Los 4 códigos tienen respaldo en `ERROR_CODE_LABELS`.
+- Celda de Operaciones: `blocked` = rojo (`failed`), resumen «bloqueada»,
+  línea «Bloqueada: <porqué>», sin hora. En SIRE por huésped el `blocked` de la
+  fila manda sobre los huéspedes, aunque en `guests[]` solo vengan `skipped`
+  (en «solo extranjeros» los desconocidos no vienen).
+- Pruebas: `automation-identity-status.test.ts`,
+  `AutomationStatusItem.perGuest.test.tsx`, `automation-cells.test.ts`;
+  14/14 mutaciones fallan las pruebas. Chrome (1366 y 390 px) con la API
+  simulada: lista, detalle de la celda y panel.
+
 ### ✅ Propiedad importada inactiva + envío masivo de links pendientes — contrato 2026-11-28 (front 2026-11-30)
 
 *(Plan de backend `20261128_onboarding-propiedad-importada-inactiva.md`. Motivo:
@@ -2204,6 +2244,52 @@ en ese caso el copy ya le dice al PM que la config sigue en el servidor.
 Pendiente con backend: ¿qué es el id 1 en su catálogo, y quién escribió ese
 routing? Ninguna versión de esta pantalla pudo — el picker solo ofrece ids del
 catálogo.
+
+### ⚠️ Firma nativa HIT con garantía — nota backend 2026-12-23 (backend aún no habilitado; front en implementación; NO verificado por curl)
+
+Plan backend: `20261223_firma-nativa-con-garantia.md`.
+
+- La opción sigue deshabilitada en producción: hasta que el frontend confirme
+  los dos puntos críticos, `/providers` solo publica `agreement_only` para
+  `hitguest_signature`.
+- Los tipos soportados se leen exclusivamente de
+  `provider.parameters.signature.contract_types`: `agreement_only`,
+  `agreement_and_guarantee` y `guarantee_only`. El frontend no mantiene una
+  lista paralela.
+- `GET /checkin/{uuid}/contract/preview` puede devolver:
+  - contrato: `agreement.rendered` y `agreement.uuid`;
+  - garantía: `guarantee.rendered`;
+  - solo garantía: `agreement: null` y `guarantee.rendered`.
+  Con firma nativa, todos los textos aplicables deben mostrarse antes de
+  capturar una única firma.
+- `POST /checkin/{uuid}/main/sign` siempre lleva `guestUuid` y
+  `signatureImage`. `documentUuid = agreement.uuid` es obligatorio cuando hay
+  contrato y **se omite** en `guarantee_only`.
+- El orden no cambia: firma → tarjeta
+  (`main/guarantee/setup-intent`) → `main/complete`.
+- Si el contrato cambia después de firmar, `main/complete` devuelve 422 y el
+  huésped debe volver a la firma con un preview nuevo. ⚠️ Pendiente del backend:
+  `code` estable de ese error y estado que devuelve después el portal; el front
+  no debe decidir por el texto localizado.
+- Un sobre de TuFirma pendiente conserva la autoridad: el portal mantiene
+  `contract.signingProvider: "tufirma"`; no se debe mostrar el lienzo nativo.
+  ⚠️ Pendiente confirmar `contract.status` y `preview.providerSlug` exactos en
+  esa transición.
+- Panel PM:
+  - un proveedor de firma puede traer `signatureRecommendations`, mapa por tipo
+    con texto ya localizado; clave ausente, `{}` o `[]` significan que no hay
+    recomendación;
+  - cada elemento de `contractRouting.channels[]` puede traer
+    `recommendation: string | null`;
+  - ambos textos se muestran tal cual, sin bloquear.
+- `contractInfo.signedContractUrl` no cambia. Las descargas históricas imprimen
+  únicamente lo firmado, aunque luego cambie la configuración.
+
+Estado frontend observado al registrar esta nota: los tipos de preview ya
+contemplan contrato y garantía, pero el preview todavía requiere normalización
+campo por campo en el límite de red. Hay cambios locales sin commit para los
+puntos críticos; no constituyen confirmación al backend hasta pasar auditoría,
+barra completa y prueba del portal.
 
 ### Firma nativa — request/response de `/main/sign` (primera firma real: 2026-08-14)
 
