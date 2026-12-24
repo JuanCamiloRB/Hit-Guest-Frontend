@@ -38,7 +38,7 @@ const makeReservation = (
 /** Un ítem de `automation-status` con lo mínimo para una celda. */
 const statusItem = (providerSlug: string, automationName: string, status: AutomationStatusItem["status"]) => ({
     automationUuid: `${providerSlug}-${status}`, automationName, providerSlug, status,
-    lastError: null, lastRunAt: null, usageRecordId: null, contractPdfPath: null, wasSuccessful: status === "completed",
+    lastError: null, lastErrorMessage: null, lastRunAt: null, usageRecordId: null, contractPdfPath: null, wasSuccessful: status === "completed",
     lastSuccessAt: null, requiresCheckin: null, redispatchRequiresCheckin: null, canManualDispatch: false,
     isPerGuest: false, guests: [], reservationCheckinCompleted: false, mainGuestCheckinCompleted: false,
     canDispatch: false, canRedispatch: false, dispatchBlockedMessage: null,

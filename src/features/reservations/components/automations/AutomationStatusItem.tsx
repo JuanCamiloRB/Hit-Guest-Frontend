@@ -211,9 +211,16 @@ export function AutomationStatusItem({
                 >
                     {errorMessage("credentials_rejected")}
                 </FeedbackBanner>
+            ) : item.status === "blocked" ? (
+                // Nota backend 2026-12-24: frenada sin registro. Va también en las
+                // por huésped: el porqué es de la automatización («1 de 10
+                // huéspedes…»), no de un huésped. Sin reintentar: sale sola.
+                <FeedbackBanner tone="danger" density="compact" className="break-words">
+                    {item.lastErrorMessage ?? errorMessage(item.lastError) ?? "Ya debía enviarse, pero algo la está frenando."}
+                </FeedbackBanner>
             ) : !perGuest && item.status === "failed" && item.lastError && (
                 <FeedbackBanner tone="danger" density="compact" className="break-words">
-                    {errorMessage(item.lastError)}
+                    {item.lastErrorMessage ?? errorMessage(item.lastError)}
                 </FeedbackBanner>
             )}
 
@@ -331,7 +338,9 @@ function GuestRow({
     const isDispatching = dispatchingKeys.has(key)
     // El texto que redacta el backend manda; la tabla de códigos queda para los
     // registros anteriores a la nota (un código desconocido salía crudo).
-    const failure = guest.status === "failed" && !guestPaused ? (guest.lastErrorMessage ?? errorMessage(guest.lastError)) : null
+    const failure = (guest.status === "failed" || guest.status === "blocked") && !guestPaused
+        ? (guest.lastErrorMessage ?? errorMessage(guest.lastError))
+        : null
 
     return (
         <Surface as="li" tone="sunk" className="space-y-1.5 px-3 py-2">

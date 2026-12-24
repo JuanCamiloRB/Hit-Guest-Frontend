@@ -87,3 +87,44 @@ describe("dispatchBlockedMessage en automation-status (nota backend 2026-12-19)"
         ])
     })
 })
+
+describe("status «blocked» en automation-status (nota backend 2026-12-24)", () => {
+    afterEach(() => vi.restoreAllMocks())
+
+    it("conserva blocked y lee lastErrorMessage en camelCase o snake_case, recortado", async () => {
+        vi.spyOn(apiClient, "get").mockResolvedValue([
+            { automation_uuid: "tra", provider_slug: "tra_colombia", status: "blocked", last_error: "checkin_not_completed", lastErrorMessage: "  1 de 10 huéspedes completaron el check-in.  " },
+            { automation_uuid: "sire", provider_slug: "sire_colombia", status: "blocked", last_error: "listing_inactive", last_error_message: "El alojamiento está inactivo." },
+            { automation_uuid: "pdf", provider_slug: "pdf_report", status: "failed", lastErrorMessage: "   " },
+            { automation_uuid: "x", provider_slug: "tra_colombia", status: "not_started", lastErrorMessage: 7 },
+        ])
+
+        const items = await automationService.getReservationStatus("reservation-356")
+
+        expect(items.map((i) => i.status)).toEqual(["blocked", "blocked", "failed", "not_started"])
+        expect(items.map((i) => i.lastErrorMessage)).toEqual([
+            "1 de 10 huéspedes completaron el check-in.", "El alojamiento está inactivo.", null, null,
+        ])
+        expect(items[0].lastError).toBe("checkin_not_completed")
+    })
+
+    it("un status que la app no conoce se lee como not_started, en la fila y por huésped", async () => {
+        vi.spyOn(apiClient, "get").mockResolvedValue([
+            {
+                automation_uuid: "sire", provider_slug: "sire_colombia", status: "frozen", is_per_guest: true,
+                guests: [
+                    { guest_uuid: "g1", name: "Ana", status: "blocked" },
+                    { guest_uuid: "g2", name: "Luis", status: "frozen" },
+                    { guest_uuid: "g3", name: "Eva", status: "skipped" },
+                ],
+            },
+            { automation_uuid: "tra", provider_slug: "tra_colombia" },
+        ])
+
+        const [sire, tra] = await automationService.getReservationStatus("reservation-1")
+
+        expect(sire.status).toBe("not_started")
+        expect(sire.guests.map((g) => g.status)).toEqual(["blocked", "not_started", "skipped"])
+        expect(tra.status).toBe("not_started")
+    })
+})

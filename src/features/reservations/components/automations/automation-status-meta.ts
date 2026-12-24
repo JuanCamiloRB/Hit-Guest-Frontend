@@ -21,6 +21,9 @@ export const STATUS_META: Record<AutomationLiveStatus, StatusMeta> = {
     failed: { label: "Fallido", tone: "danger" },
     pending: { label: "Procesando", tone: "warning", pulse: true },
     not_started: { label: "No iniciado", tone: "idle" },
+    // Nota backend 2026-12-24: ya debía salir y algo la frena. Rojo: el PM tiene
+    // que enterarse, aunque no haya fallado ningún envío.
+    blocked: { label: "Bloqueada", tone: "danger" },
 }
 
 /**
@@ -294,6 +297,17 @@ const ERROR_CODE_LABELS: Record<string, string> = {
     // terminó. Llega como string en automation-status y como {message} en
     // automation-records.
     [ABANDONED_TIMEOUT]: "El huésped no completó la verificación.",
+    // Nota backend 2026-12-24: una programada que ya debía salir y está frenada
+    // (`status: "blocked"`). Sale sola cuando se completa lo que falta. Respaldo
+    // de `lastErrorMessage`, que es el que manda.
+    checkin_not_completed:
+        "Ya debía enviarse, pero no todos los huéspedes completaron el check-in. Se envía sola cuando lo completen.",
+    main_guest_checkin_not_completed:
+        "Ya debía enviarse, pero el huésped principal no completó su check-in. Se envía sola cuando lo complete.",
+    listing_inactive:
+        "Ya debía enviarse, pero el alojamiento está inactivo. Se envía sola cuando se active.",
+    property_inactive:
+        "Ya debía enviarse, pero la propiedad está inactiva. Se envía sola cuando se active.",
     // Notas backend 2026-12-17 y 2026-12-18: Kunas rechazó el link por el chat
     // de la OTA. El ajuste es por propiedad, o el usuario de HIT en Kunas no
     // tiene permiso para ese chat en ella. No se reintenta ni se cobra, y el link

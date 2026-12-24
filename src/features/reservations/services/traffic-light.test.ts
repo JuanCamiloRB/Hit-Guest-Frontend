@@ -19,6 +19,7 @@ function row(overrides: Partial<AutomationStatusItem>): AutomationStatusItem {
         providerSlug: "tufirma",
         status: "completed",
         lastError: null,
+        lastErrorMessage: null,
         lastRunAt: null,
         usageRecordId: null,
         contractPdfPath: null,

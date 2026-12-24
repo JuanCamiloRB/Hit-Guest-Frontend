@@ -14,7 +14,7 @@ function guest(uuid: string, name: string, over: Partial<AutomationGuestStatus> 
 
 const SIRE: Item = {
     automationUuid: "sire", automationName: "SIRE Colombia", providerSlug: "sire_colombia", status: "failed",
-    lastError: null, lastRunAt: null, usageRecordId: 99, contractPdfPath: null, wasSuccessful: false,
+    lastError: null, lastErrorMessage: null, lastRunAt: null, usageRecordId: 99, contractPdfPath: null, wasSuccessful: false,
     lastSuccessAt: null, requiresCheckin: null, redispatchRequiresCheckin: null, canManualDispatch: true,
     reservationCheckinCompleted: true, mainGuestCheckinCompleted: true, canDispatch: true, canRedispatch: true, dispatchBlockedMessage: null,
     isPerGuest: true,
@@ -238,5 +238,55 @@ describe("AutomationStatusItem — dispatchBlockedMessage (nota backend 2026-12-
     it("en un proveedor sin despacho manual no se muestra", () => {
         renderItem({ item: { ...blocked, canManualDispatch: false } })
         expect(screen.queryByText(SALIDA)).toBeNull()
+    })
+})
+
+describe("AutomationStatusItem — bloqueada (nota backend 2026-12-24)", () => {
+    const MENSAJE = "1 de 10 huéspedes completaron el check-in."
+    const TRA: Item = {
+        ...SIRE,
+        automationUuid: "tra", automationName: "TRA Colombia", providerSlug: "tra_colombia",
+        status: "blocked", lastError: "checkin_not_completed", lastErrorMessage: MENSAJE,
+        lastRunAt: null, usageRecordId: null, wasSuccessful: false,
+        canDispatch: false, canRedispatch: false, isPerGuest: false, guests: [],
+    }
+
+    it("pastilla «Bloqueada», el porqué del backend y ningún botón de reintentar o despachar", () => {
+        renderItem({ item: TRA })
+        expect(screen.getByText("Bloqueada").closest("[data-slot=status-pill]")).toHaveAttribute("data-tone", "danger")
+        expect(screen.getByText(MENSAJE)).toBeInTheDocument()
+        expect(screen.queryByText(/Última ejecución/)).toBeNull()
+        expect(screen.queryByRole("button", { name: /Reintentar|Despachar/ })).toBeNull()
+    })
+
+    it("sin texto del backend, traduce el código", () => {
+        renderItem({ item: { ...TRA, lastErrorMessage: null, lastError: "main_guest_checkin_not_completed" } })
+        expect(screen.getByText(/el huésped principal no completó su check-in/)).toBeInTheDocument()
+    })
+
+    it("sin texto ni código, igual dice que está frenada", () => {
+        renderItem({ item: { ...TRA, lastErrorMessage: null, lastError: null } })
+        expect(screen.getByText("Ya debía enviarse, pero algo la está frenando.")).toBeInTheDocument()
+    })
+
+    it("por huésped: el aviso de la automatización va igual, y la fila bloqueada muestra su porqué", () => {
+        renderItem({ item: {
+            ...TRA, providerSlug: "sire_colombia", automationName: "SIRE — Check-in", isPerGuest: true,
+            guests: [
+                guest("g-v", "Victor Ardila", { isMainGuest: true, status: "blocked", lastErrorMessage: "Falta su check-in." }),
+                guest("g-n", "Nadia Ríos", { status: "skipped" }),
+            ],
+        } })
+        expect(screen.getByText(MENSAJE)).toBeInTheDocument()
+        const row = within(screen.getByRole("list", { name: /Huéspedes de/ })).getByRole("listitem")
+        expect(row).toHaveTextContent("Bloqueada")
+        expect(row).toHaveTextContent("Falta su check-in.")
+        expect(screen.getByRole("list", { name: /a los que no aplica/ })).toHaveTextContent("Nadia Ríos · No aplica")
+    })
+
+    it("un fallo común también usa el texto del backend antes que la traducción", () => {
+        renderItem({ item: { ...TRA, status: "failed", lastError: "insufficient_balance", lastErrorMessage: "Sin saldo." } })
+        expect(screen.getByText("Sin saldo.")).toBeInTheDocument()
+        expect(screen.queryByText(/Recarga tu saldo/)).toBeNull()
     })
 })

@@ -19,8 +19,14 @@ export type GuestType = "main_guest" | "secondary_guest" | "all"
 export type UsageRecordStatus = "pending" | "completed" | "failed"
 export type LockType = "unit_entrance" | "building_entrance" | "amenity"
 
-/** Status of an automation for a given reservation (GET /automation-status) */
-export type AutomationLiveStatus = "not_started" | "pending" | "completed" | "failed"
+/**
+ * Status of an automation for a given reservation (GET /automation-status).
+ * `blocked` (nota backend 2026-12-24): una programada que ya debía salir y algo
+ * la frena (check-in incompleto, alojamiento o propiedad inactivos). Es un
+ * estado calculado, sin registro: no trae `usageRecordId` ni `lastRunAt`, no se
+ * reintenta, y sale sola cuando se completa lo que falta.
+ */
+export type AutomationLiveStatus = "not_started" | "pending" | "completed" | "failed" | "blocked"
 
 /**
  * Tipo de automatización que declara el backend (`automationType`), en
@@ -202,6 +208,11 @@ export interface AutomationStatusItem {
   providerSlug: string
   status: AutomationLiveStatus
   lastError: string | null
+  /**
+   * El error ya redactado por el backend (con `blocked`, nota 2026-12-24: «1 de
+   * 10 huéspedes…»). Manda sobre la traducción local de `lastError`.
+   */
+  lastErrorMessage: string | null
   lastRunAt: string | null              // "YYYY-MM-DD HH:mm:ss" in America/Bogota
   usageRecordId: number | null          // used for redispatch; null if never run
   contractPdfPath: string | null        // signed contract PDF path (tufirma)

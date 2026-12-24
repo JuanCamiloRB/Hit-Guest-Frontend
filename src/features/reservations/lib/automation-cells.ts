@@ -202,6 +202,8 @@ function itemState(item: AutomationStatusItem): CellState {
         // Cerrada por abandono (nota backend 2026-12-08): no es un fallo.
         case "failed": return isAbandonedTimeout(item.lastError) ? "idle" : item.wasSuccessful ? "pending" : "failed"
         case "pending": return "pending"
+        // Nota backend 2026-12-24: ya debía salir y algo la frena. Rojo.
+        case "blocked": return "failed"
         case "not_started": return "idle"
         default: return "idle"
     }
@@ -242,6 +244,11 @@ function itemLine(item: AutomationStatusItem, title?: string): DetailLine {
         }
         case "pending":
             return { state, text: `${prefix}en proceso${at(item.lastRunAt)}` }
+        case "blocked": {
+            // Sin hora: no hubo ejecución. El texto del backend manda.
+            const why = item.lastErrorMessage ?? readableError(item.lastError)
+            return { state, text: `${prefix}bloqueada${why ? `: ${why}` : ""}` }
+        }
         default:
             return { state, text: `${prefix}todavía no corre` }
     }
@@ -251,6 +258,7 @@ const GUEST_WORD: Record<string, { state: CellState; word: string }> = {
     completed: { state: "success", word: "reportado" },
     failed: { state: "failed", word: "falló" },
     pending: { state: "pending", word: "en proceso" },
+    blocked: { state: "failed", word: "bloqueado" },
     not_started: { state: "idle", word: "todavía no" },
     skipped: { state: "none", word: "no aplica" },
 }
@@ -260,7 +268,7 @@ function guestLine(guest: AutomationGuestStatus): DetailLine {
     if (isPaused(guest)) return { state: "pending", text: `${who} · en pausa: el proveedor rechazó las credenciales` }
     const meta = GUEST_WORD[guest.status] ?? { state: "idle" as const, word: String(guest.status) }
     // El texto que redacta el backend manda; la traducción local queda de respaldo.
-    const why = guest.status === "failed" ? (guest.lastErrorMessage ?? readableError(guest.lastError)) : null
+    const why = guest.status === "failed" || guest.status === "blocked" ? (guest.lastErrorMessage ?? readableError(guest.lastError)) : null
     return { state: meta.state, text: `${who} · ${meta.word}${why ? `: ${why}` : ""}` }
 }
 
@@ -294,6 +302,18 @@ const OFF = (): AutomationCell => NONE(OFF_TEXT, "apagada en la propiedad")
 
 function perGuestCell(item: AutomationStatusItem): AutomationCell {
     const counted = item.guests.filter((g) => g.status !== "skipped")
+    // Nota backend 2026-12-24: la automatización entera está frenada. Manda
+    // sobre lo que digan los huéspedes, incluso si todos los que llegaron son
+    // «no aplica»: en «solo extranjeros» los que aún no se conocen no vienen.
+    if (item.status === "blocked") {
+        const done = counted.filter((g) => g.status === "completed").length
+        return {
+            state: "failed",
+            count: counted.length > 0 ? { done, total: counted.length } : undefined,
+            summary: "bloqueada",
+            lines: [itemLine(item), ...counted.map(guestLine)].map((line) => ({ ...line, text: capitalize(line.text) })),
+        }
+    }
     // Configurada, pero a ningún huésped le aplica (p. ej. SIRE con nacionales):
     // no es «no configurado».
     if (counted.length === 0) return { state: "none", summary: "no aplica", lines: item.guests.map(guestLine) }
@@ -320,9 +340,11 @@ function itemCell(items: AutomationStatusItem[], notConfigured: string | Automat
         ? [itemLine(items[0])]
         : items.map((item) => itemLine(item, automationTitle(item.providerSlug, item.automationName)))
     const state = items.length === 1 ? lines[0].state : combine(lines.map((l) => l.state))
+    // Bloqueada no «falló»: no corrió. El rojo es el mismo; la frase, no.
+    const blocked = items.length === 1 && items[0].status === "blocked" && !isPaused(items[0])
     return {
         state,
-        summary: STATE_WORD[state],
+        summary: blocked ? "bloqueada" : STATE_WORD[state],
         lines: lines.map((line) => ({ ...line, text: capitalize(line.text) })),
         note: items.some(isPaused) ? "Actualiza las credenciales en la propiedad" : undefined,
     }

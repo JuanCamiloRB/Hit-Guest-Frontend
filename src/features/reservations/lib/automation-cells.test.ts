@@ -19,6 +19,7 @@ function item(overrides: Partial<AutomationStatusItem>): AutomationStatusItem {
         providerSlug: "tra_colombia",
         status: "not_started",
         lastError: null,
+        lastErrorMessage: null,
         lastRunAt: null,
         usageRecordId: null,
         contractPdfPath: null,
@@ -490,3 +491,52 @@ describe("automatizaciones apagadas en la propiedad de la reserva", () => {
     })
 })
 
+
+// Soporte 2026-12-24 (reserva de Victor Hugo, 356): la TRA programada de las
+// 22:00 no salió porque faltaba el check-in, y la celda seguía en blanco.
+describe("bloqueada (nota backend 2026-12-24)", () => {
+    const MENSAJE = "1 de 10 huéspedes completaron el check-in."
+    const guest = (name: string, status: string, over: Partial<AutomationStatusItem["guests"][number]> = {}) => ({
+        guestUuid: name, name, isMainGuest: false, checkinCompleted: false, status, statusMessage: null, usageRecordId: null, lastError: null, lastErrorMessage: null, lastRunAt: null, canDispatch: false, canRedispatch: false, ...over,
+    }) as AutomationStatusItem["guests"][number]
+
+    it("TRA bloqueada es rojo, con el porqué del backend y sin hora", () => {
+        const tra = buildAutomationCells(src({ items: [item({ status: "blocked", lastError: "checkin_not_completed", lastErrorMessage: MENSAJE })] })).tra!
+        expect(tra.state).toBe("failed")
+        expect(tra.lines).toEqual([{ state: "failed", text: `Bloqueada: ${MENSAJE}` }])
+        expect(cellAccessibleName("tra", tra)).toBe("TRA: bloqueada")
+    })
+
+    it("sin texto del backend, traduce el código; sin nada, solo «Bloqueada»", () => {
+        const coded = buildAutomationCells(src({ items: [item({ status: "blocked", lastError: "property_inactive" })] })).tra!
+        expect(coded.lines[0].text).toBe("Bloqueada: Ya debía enviarse, pero la propiedad está inactiva. Se envía sola cuando se active.")
+        const bare = buildAutomationCells(src({ items: [item({ status: "blocked" })] })).tra!
+        expect(bare).toMatchObject({ state: "failed", lines: [{ state: "failed", text: "Bloqueada" }] })
+    })
+
+    it("SIRE por huésped bloqueada: rojo aunque los huéspedes digan «todavía no», con la cuenta y el porqué primero", () => {
+        const sire = item({ providerSlug: "sire_colombia", automationName: "SIRE Colombia — Check-in", status: "blocked", lastErrorMessage: MENSAJE, isPerGuest: true,
+            guests: [guest("Victor", "not_started"), guest("Ana", "completed"), guest("Luis", "skipped")] })
+        const cell = buildAutomationCells(src({ items: [sire] })).sireIn!
+        expect(cell).toMatchObject({ state: "failed", summary: "bloqueada", count: { done: 1, total: 2 } })
+        expect(cell.lines.map((l) => l.text)).toEqual([`Bloqueada: ${MENSAJE}`, "Victor · todavía no", "Ana · reportado"])
+        expect(cellAccessibleName("sireIn", cell)).toBe("SIRE in: bloqueada")
+    })
+
+    it("SIRE bloqueada con solo «no aplica» en guests[] sigue roja: en «solo extranjeros» los desconocidos no vienen", () => {
+        const sire = item({ providerSlug: "sire_colombia", automationName: "SIRE Colombia — Check-in", status: "blocked", lastErrorMessage: MENSAJE, isPerGuest: true,
+            guests: [guest("Luis", "skipped")] })
+        const cell = buildAutomationCells(src({ items: [sire] })).sireIn!
+        expect(cell.state).toBe("failed")
+        expect(cell.count).toBeUndefined()
+        expect(cell.lines).toEqual([{ state: "failed", text: `Bloqueada: ${MENSAJE}` }])
+    })
+
+    it("un huésped bloqueado es rojo y muestra su porqué", () => {
+        const sire = item({ providerSlug: "sire_colombia", automationName: "SIRE Colombia — Check-in", status: "pending", isPerGuest: true,
+            guests: [guest("Victor", "blocked", { lastErrorMessage: "Falta su check-in." }), guest("Ana", "completed")] })
+        const cell = buildAutomationCells(src({ items: [sire] })).sireIn!
+        expect(cell.state).toBe("failed")
+        expect(cell.lines[0]).toEqual({ state: "failed", text: "Victor · bloqueado: Falta su check-in." })
+    })
+})

@@ -268,7 +268,13 @@ function readOptionalNumber(value: unknown): number | null {
 }
 
 /** `effectiveProvider` del override; uno sin id numérico no es utilizable. */
-const GUEST_LIVE_STATUSES: ReadonlySet<string> = new Set(["not_started", "pending", "completed", "failed", "skipped"])
+/**
+ * Los estados que la app sabe pintar. Uno nuevo se lee como `not_started`
+ * (neutro): un `status` que nadie conoce no puede tumbar el panel, como pasó
+ * con `blocked` (nota backend 2026-12-24) antes de soportarlo.
+ */
+const LIVE_STATUSES: ReadonlySet<string> = new Set(["not_started", "pending", "completed", "failed", "blocked"])
+const GUEST_LIVE_STATUSES: ReadonlySet<string> = new Set([...LIVE_STATUSES, "skipped"])
 
 /**
  * `guests[]` de `automation-status` (contrato 2026-10-27 §2.5), leído como
@@ -681,7 +687,9 @@ class AutomationService {
      * Normalizes a raw automation-status item, tolerating camelCase/snake_case.
      */
     private normalizeStatusItem(raw: any): AutomationStatusItem {
-        const status: AutomationLiveStatus = raw.status ?? "not_started"
+        const status: AutomationLiveStatus = typeof raw.status === "string" && LIVE_STATUSES.has(raw.status)
+            ? raw.status as AutomationLiveStatus
+            : "not_started"
         const payload = raw.responsePayload ?? raw.response_payload ?? null
         const pdfPath = payload?.pdf_path ?? raw.contractPdfPath ?? raw.contract_pdf_path ?? null
         // Contrato Airbnb iCal (2026-09-04): algunos fallos llegan como
@@ -699,6 +707,7 @@ class AutomationService {
             providerSlug: canonicalSlug(raw.providerSlug ?? raw.provider_slug),
             status,
             lastError: raw.lastError ?? raw.last_error ?? (payloadError ? { message: payloadError } : null),
+            lastErrorMessage: readBlockedMessage(raw.lastErrorMessage ?? raw.last_error_message),
             lastRunAt: raw.lastRunAt ?? raw.last_run_at ?? null,
             usageRecordId: raw.usageRecordId ?? raw.usage_record_id ?? null,
             contractPdfPath: typeof pdfPath === "string" ? pdfPath : null,
