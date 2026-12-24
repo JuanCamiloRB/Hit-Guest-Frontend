@@ -153,6 +153,21 @@ describe("readContractRouting — ruteo leído por el backend (contrato 2026-10-
         expect(view?.needsAttention).toBe(false)
     })
 
+    // Nota de backend 2026-12-23: cada canal trae `recommendation` (texto o null).
+    it("lee la recomendación del canal; null, vacío o algo que no es texto = null", () => {
+        const text = "Con TuFirma, la firma de la garantía tiene mayor respaldo legal."
+        const view = readContractRouting({ channels: [
+            { ...ready, recommendation: `  ${text} ` },
+            { ...ready, key: "22", recommendation: null },
+            { ...ready, key: "23", recommendation: "   " },
+            { ...ready, key: "24", recommendation: 7 },
+            { ...ready, key: "25" },
+        ] })
+        expect(view?.channels.map((channel) => channel.recommendation)).toEqual([text, null, null, null, null])
+        // Una recomendación no es un problema: no pide atención.
+        expect(view?.needsAttention).toBe(false)
+    })
+
     it("un estado desconocido cuenta como «requiere atención» aunque el flag no venga", () => {
         const view = readContractRouting({ channels: [{ ...ready, status: "algo_nuevo" }] })
         expect(view?.needsAttention).toBe(true)

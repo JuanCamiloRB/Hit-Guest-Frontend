@@ -676,7 +676,12 @@ export interface CompleteMainGuestPayload {
  */
 export interface SignMainGuestPayload {
   guestUuid: string
-  documentUuid: string       // the contract document the guest read & is signing
+  /**
+   * El contrato que el huésped leyó y firma (`contract/preview.agreement.uuid`).
+   * Se omite en «solo garantía» con firma nativa: no hay contrato (nota
+   * 2026-12-23 §2). Con contrato es obligatorio; sin él, 422 en `errors.documentUuid`.
+   */
+  documentUuid?: string
   signatureImage: string     // base64 PNG/JPEG (with or without data: prefix)
 }
 

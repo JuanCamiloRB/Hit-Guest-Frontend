@@ -27,7 +27,7 @@ const SOURCES = [
 function routing(id: number, contractType: ContractRoutingChannelView["contractType"]): ContractRoutingChannelView {
     return {
         key: String(id), channel: { id, slug: null, name: `Canal ${id}` }, contractType, contractTypeLabel: "",
-        provider: null, document: null, status: "ready", statusLabel: "", summary: "",
+        provider: null, document: null, status: "ready", statusLabel: "", summary: "", recommendation: null,
     }
 }
 

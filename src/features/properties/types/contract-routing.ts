@@ -142,16 +142,6 @@ export function requiresGuaranteeText(type: ContractType): boolean {
 }
 
 /**
- * hitguest_signature can only sign agreement_only (MD §1.2, backend-enforced
- * 422 otherwise). Every other contract_type is tufirma-only. The frontend
- * must not just rely on the 422 — it should not even offer the invalid
- * combination in the UI.
- */
-export function isNativeSignatureAllowed(type: ContractType): boolean {
-    return type === "agreement_only"
-}
-
-/**
  * Resumen de solo lectura del routing, para que la tarjeta de Contrato
  * MUESTRE quién firma en vez de volver a preguntarlo.
  *
@@ -241,6 +231,8 @@ export interface ContractRoutingChannelView {
     status: string
     statusLabel: string
     summary: string
+    /** Recomendación ya redactada para este canal (nota 2026-12-23), o `null`. */
+    recommendation: string | null
 }
 
 export interface ContractRoutingView {
@@ -297,6 +289,7 @@ function readChannelView(raw: unknown): ContractRoutingChannelView | null {
         status: text(item.status),
         statusLabel: text(item.statusLabel),
         summary: text(item.summary),
+        recommendation: text(item.recommendation).trim() || null,
     }
 }
 

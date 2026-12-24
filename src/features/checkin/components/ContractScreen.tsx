@@ -18,6 +18,7 @@ import { classifyCompleteFailure } from "@/features/checkin/lib/complete-failure
 import {
     resolveContractSigningState,
     blocksContractSubmission,
+    isExternalProvider,
     readSignatureInstructions,
     type ContractSigningState,
 } from "@/features/checkin/lib/contract-signing"
@@ -31,6 +32,7 @@ import type {
     CompleteMainGuestPayload,
     CompleteSecondaryGuestPayload,
     SigningProvider,
+    SignMainGuestPayload,
     GuaranteeStatus,
 } from "@/features/checkin/types/checkin"
 import { Button } from "@/components/ui/button"
@@ -41,6 +43,9 @@ import { Card, Surface } from "@/components/ui/card"
 import { FeedbackBanner } from "@/components/ui/feedback-banner"
 import { LoadingState } from "@/components/ui/loading-state"
 import { CheckboxField } from "@/components/ui/checkbox-field"
+
+/** Clave del anexo de garantía en `documents`: no tiene uuid propio. */
+const GUARANTEE_DOC_KEY = "guarantee"
 
 interface RenderedDocument {
     /** The agreement's real uuid, or the literal "guarantee" — the guarantee
@@ -68,7 +73,7 @@ export function ContractScreen({ reservationUuid, basePath }: { reservationUuid:
     const [documents, setDocuments] = useState<RenderedDocument[]>([])
     const [signature, setSignature] = useState<string | null>(null)
     const [accepted, setAccepted] = useState(false)
-    const [expandedDoc, setExpandedDoc] = useState<string | null>(null)
+    const [expandedDocs, setExpandedDocs] = useState<string[]>([])
     // v4.4 contract signing config (from portal.contract)
     const [signingProvider, setSigningProvider] = useState<SigningProvider | null>(null)
     const [contractDocUuid, setContractDocUuid] = useState<string | null>(null)
@@ -116,6 +121,20 @@ export function ContractScreen({ reservationUuid, basePath }: { reservationUuid:
         && isMainGuest === true
         && !!signingProvider
         && signingProvider.includes("hitguest")
+
+    /**
+     * Hay algo que firmar: el contrato, la garantía o los dos. Con «solo
+     * garantía» no hay `documentUuid` y la firma igual es válida (nota
+     * 2026-12-23 §2).
+     */
+    const hasSignableText = contractDocUuid !== null || guaranteeRequired
+
+    /** `/main/sign`: `documentUuid` solo cuando hay contrato (nota 2026-12-23 §2). */
+    const signPayload = (signatureImage: string): SignMainGuestPayload => ({
+        guestUuid,
+        signatureImage,
+        ...(contractDocUuid ? { documentUuid: contractDocUuid } : {}),
+    })
 
     /** La firma ya está en el backend (esta sesión o un intento anterior). */
     const signatureRecorded = contractAlreadyCompleted || nativeSignatureAlreadySaved
@@ -227,7 +246,7 @@ export function ContractScreen({ reservationUuid, basePath }: { reservationUuid:
                 setGuaranteeRequired(false)
                 setGuaranteeStatus(null)
                 setDocuments([])
-                setExpandedDoc(null)
+                setExpandedDocs([])
                 return
             }
 
@@ -245,7 +264,14 @@ export function ContractScreen({ reservationUuid, basePath }: { reservationUuid:
 
             setConfigurationError(null)
             setIsRetryable(false)
-            setSigningProvider(contractPreview.providerSlug)
+            // Un sobre de TuFirma pendiente manda sobre la configuración actual
+            // (nota 2026-12-23 §7): si el PM pasó a la firma nativa, el portal
+            // sigue diciendo `tufirma` y ese huésped firma por el correo. Sin
+            // esto se le mostraba el lienzo y `/main/sign` respondía 422.
+            const provider = isExternalProvider(contractInfo.signingProvider)
+                ? contractInfo.signingProvider
+                : contractPreview.providerSlug
+            setSigningProvider(provider)
             setHasNativeSignature(contractInfo?.hasNativeSignature ?? false)
             setContractDocUuid(contractPreview.agreement?.uuid ?? null)
             setGuaranteeRequired(contractPreview.guarantee !== null)
@@ -263,15 +289,18 @@ export function ContractScreen({ reservationUuid, basePath }: { reservationUuid:
             }
             if (contractPreview.guarantee) {
                 docs.push({
-                    uuid: "guarantee",
+                    uuid: GUARANTEE_DOC_KEY,
                     typeName: "Garantía de Daños y Consumos",
                     renderedHtml: contractPreview.guarantee.rendered,
                 })
             }
             setDocuments(docs)
-            // Auto-expand the first section only — agreement_and_guarantee stacks
-            // two legal texts, and opening both by default is a wall of text.
-            setExpandedDoc(docs[0]?.uuid ?? null)
+            // Con la firma nativa, UNA firma vale para todos los textos: el
+            // huésped los ve abiertos antes de dibujarla (nota 2026-12-23 §1).
+            // Con TuFirma se firma en su sobre; acá basta abrir el primero.
+            setExpandedDocs(provider?.includes("hitguest")
+                ? docs.map((doc) => doc.uuid)
+                : docs.slice(0, 1).map((doc) => doc.uuid))
         } catch (err) {
             console.warn("[ContractScreen] Could not load contract/documents:", err)
             const status = normalizeApiError(err).status
@@ -466,7 +495,7 @@ export function ContractScreen({ reservationUuid, basePath }: { reservationUuid:
      */
     const handleContractContinue = async () => {
         if (configurationError || blockedBy || isMainGuest === null) return
-        if (needsSignature && (!signature || !contractDocUuid)) return
+        if (needsSignature && (!signature || !hasSignableText)) return
         if (!signatureRecorded && !accepted) return
 
         // Ya firmado (esta sesión o un intento anterior): nada que mandar, solo
@@ -479,11 +508,7 @@ export function ContractScreen({ reservationUuid, basePath }: { reservationUuid:
         setIsSubmitting(true)
         setSubmitStatus("")
         try {
-            await checkinService.signMainGuest(reservationUuid, {
-                guestUuid,
-                documentUuid: contractDocUuid!,
-                signatureImage: signature!,
-            })
+            await checkinService.signMainGuest(reservationUuid, signPayload(signature!))
             setNativeSignatureAlreadySaved(true)
             setContractContinued(true)
         } catch (error: unknown) {
@@ -506,10 +531,9 @@ export function ContractScreen({ reservationUuid, basePath }: { reservationUuid:
             // dependa de qué se dibujó.
             || blockedBy
             || isMainGuest === null
-            // contractDocUuid is only required when this guest actually signs
-            // natively (/main/sign needs it) — guarantee_only legitimately has
-            // no agreement document at all (backend plan §4.2).
-            || (needsSignature && !contractDocUuid)
+            // La firma nativa necesita algo que firmar; con «solo garantía» no
+            // hay `documentUuid` y es válido (nota 2026-12-23 §2).
+            || (needsSignature && !hasSignableText)
             // The guarantee card is a SEPARATE resource from the contract
             // signature (card-on-file plan §0) — required regardless of
             // contractAlreadyCompleted, since a stalled previous attempt could
@@ -569,12 +593,8 @@ export function ContractScreen({ reservationUuid, basePath }: { reservationUuid:
             for (let attempt = 0; attempt < 2; attempt++) {
                 try {
                     setSubmitStatus(attempt > 0 ? "Reintentando envío..." : "")
-                    if (needsSignature && !signatureSaved && signature && contractDocUuid) {
-                        await checkinService.signMainGuest(reservationUuid, {
-                            guestUuid,
-                            documentUuid: contractDocUuid,
-                            signatureImage: signature,
-                        })
+                    if (needsSignature && !signatureSaved && signature && hasSignableText) {
+                        await checkinService.signMainGuest(reservationUuid, signPayload(signature))
                         signatureSaved = true
                         setNativeSignatureAlreadySaved(true)
                     }
@@ -825,9 +845,16 @@ export function ContractScreen({ reservationUuid, basePath }: { reservationUuid:
     }
 
     const hasDocuments = documents.length > 0
-    // hitguest (agreement_only only) → needs a signature + acceptance.
-    // tufirma (any contract_type, including guarantee_only with no agreement
-    // document at all) → just acceptance.
+    // El huésped acepta lo que de verdad firma: contrato, garantía o los dos.
+    const signsGuarantee = documents.some((doc) => doc.uuid === GUARANTEE_DOC_KEY)
+    const signsAgreement = documents.some((doc) => doc.uuid !== GUARANTEE_DOC_KEY)
+    const acceptLabel = signsAgreement && signsGuarantee
+        ? "He leído y acepto el contrato de arrendamiento y la garantía de daños y consumos."
+        : signsGuarantee
+            ? "He leído y acepto la garantía de daños y consumos."
+            : "He leído y acepto los términos del contrato de arrendamiento."
+    // Firma nativa (cualquier contract_type desde la nota 2026-12-23) → firma +
+    // aceptación. TuFirma (cualquier contract_type) → solo aceptación.
     /** Solo la parte del contrato: es lo que habilita el botón de la FASE 1. */
     const contractPartValid =
         !configurationError
@@ -840,7 +867,7 @@ export function ContractScreen({ reservationUuid, basePath }: { reservationUuid:
             || (
                 signingProvider !== null
                 && accepted
-                && (!needsSignature || (signature !== null && contractDocUuid !== null))
+                && (!needsSignature || (signature !== null && hasSignableText))
             )
         )
 
@@ -954,23 +981,28 @@ export function ContractScreen({ reservationUuid, basePath }: { reservationUuid:
                 </Surface>
             ) : hasDocuments ? (
                 <div className="space-y-3">
-                    {documents.map((doc) => (
+                    {documents.map((doc) => {
+                        const expanded = expandedDocs.includes(doc.uuid)
+                        return (
                         <Surface className="overflow-hidden" key={doc.uuid}>
                             <UnstyledButton
                                 type="button"
-                                onClick={() => setExpandedDoc(expandedDoc === doc.uuid ? null : doc.uuid)}
+                                aria-expanded={expanded}
+                                onClick={() => setExpandedDocs((open) => expanded
+                                    ? open.filter((uuid) => uuid !== doc.uuid)
+                                    : [...open, doc.uuid])}
                                 className="w-full flex items-center justify-between p-4 hover:bg-sunk/50 transition-colors"
                             >
                                 <div className="flex items-center gap-2">
                                     <Icon icon={FileText} size="lg" className="text-primary" />
                                     <Heading level={2} size="subsection">{doc.typeName}</Heading>
                                 </div>
-                                {expandedDoc === doc.uuid
+                                {expanded
                                     ? <Icon icon={ChevronUp} size="lg" className="text-ink-3" />
                                     : <Icon icon={ChevronDown} size="lg" className="text-ink-3" />
                                 }
                             </UnstyledButton>
-                            {expandedDoc === doc.uuid && (
+                            {expanded && (
                                 <div className="px-5 pb-5 border-t border-rule">
                                     <div
                                         className="prose prose-sm prose-slate max-w-none max-h-60 overflow-y-auto pr-2 no-scrollbar pt-4"
@@ -979,7 +1011,8 @@ export function ContractScreen({ reservationUuid, basePath }: { reservationUuid:
                                 </div>
                             )}
                         </Surface>
-                    ))}
+                        )
+                    })}
                 </div>
             ) : (
                 <Surface className="p-5 space-y-4">
@@ -1032,7 +1065,7 @@ export function ContractScreen({ reservationUuid, basePath }: { reservationUuid:
                 <CheckboxField
                     checked={accepted}
                     onCheckedChange={(value) => setAccepted(value === true)}
-                    label="He leído y acepto los términos del contrato de arrendamiento."
+                    label={acceptLabel}
                 />
             </Surface>
             )}

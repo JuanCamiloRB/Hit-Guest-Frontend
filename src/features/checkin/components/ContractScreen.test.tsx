@@ -479,6 +479,89 @@ describe("ContractScreen — fases contrato → tarjeta cuando hay garantía", (
         expect(mocks.completeMainGuest).not.toHaveBeenCalled()
     })
 
+    // Nota de backend 2026-12-23 (firma nativa con garantía), §2: con «solo
+    // garantía» no hay contrato, así que `/main/sign` va SIN `documentUuid`.
+    // Antes el botón quedaba deshabilitado y el huésped no podía firmar.
+    it("firma nativa «solo garantía»: firma sin documentUuid y pasa a la tarjeta", async () => {
+        mocks.getPortal.mockResolvedValue(portal())
+        mocks.getContractPreview.mockResolvedValue({
+            providerSlug: "hitguest_signature",
+            agreement: null,
+            guarantee: { rendered: "<p>Texto de la garantía</p>" },
+        })
+
+        render(<ContractScreen reservationUuid="reservation-1" basePath="/checkin/reservation-1" />)
+        await screen.findByText("Documentos y Firma")
+        expect(screen.getByText("Texto de la garantía")).toBeInTheDocument()
+
+        fireEvent.click(screen.getByRole("button", { name: "Dibujar firma de prueba" }))
+        fireEvent.click(screen.getByRole("checkbox", { name: "He leído y acepto la garantía de daños y consumos." }))
+        fireEvent.click(screen.getByRole("button", { name: "Firmar y continuar" }))
+
+        expect(await screen.findByText("Tarjeta de garantía")).toBeInTheDocument()
+        expect(mocks.signMainGuest).toHaveBeenCalledOnce()
+        const payload = mocks.signMainGuest.mock.calls[0][1]
+        expect(payload).toEqual({ guestUuid: "guest-1", signatureImage: expect.stringMatching(/^data:image/) })
+        expect(payload).not.toHaveProperty("documentUuid")
+        expect(mocks.completeMainGuest).not.toHaveBeenCalled()
+    })
+
+    // §1: una sola firma vale para los dos textos; el huésped ve el anexo
+    // abierto antes de dibujarla, y acepta los dos.
+    it("firma nativa con contrato y garantía: los dos textos abiertos, una firma con documentUuid", async () => {
+        mocks.getPortal.mockResolvedValue(portal())
+
+        render(<ContractScreen reservationUuid="reservation-1" basePath="/checkin/reservation-1" />)
+        await screen.findByText("Documentos y Firma")
+        expect(screen.getByText("Contrato")).toBeInTheDocument()
+        expect(screen.getByText("Garantía")).toBeInTheDocument()
+        expect(screen.getByRole("button", { name: /Garantía de Daños y Consumos/ })).toHaveAttribute("aria-expanded", "true")
+
+        fireEvent.click(screen.getByRole("button", { name: "Dibujar firma de prueba" }))
+        fireEvent.click(screen.getByRole("checkbox", { name: "He leído y acepto el contrato de arrendamiento y la garantía de daños y consumos." }))
+        fireEvent.click(screen.getByRole("button", { name: "Firmar y continuar" }))
+
+        expect(await screen.findByText("Tarjeta de garantía")).toBeInTheDocument()
+        expect(mocks.signMainGuest).toHaveBeenCalledOnce()
+        expect(mocks.signMainGuest.mock.calls[0][1]).toMatchObject({ guestUuid: "guest-1", documentUuid: "doc-1" })
+    })
+
+    it("TuFirma con contrato y garantía: solo el primer texto abierto (se firma en su sobre)", async () => {
+        mocks.getPortal.mockResolvedValue({ ...portal(), contract: { ...portal().contract, signingProvider: "tufirma", hasNativeSignature: false } })
+        mocks.getContractPreview.mockResolvedValue({
+            providerSlug: "tufirma",
+            agreement: { uuid: "doc-1", rendered: "<p>Contrato</p>" },
+            guarantee: { rendered: "<p>Garantía</p>" },
+        })
+
+        render(<ContractScreen reservationUuid="reservation-1" basePath="/checkin/reservation-1" />)
+        await screen.findByText("Documentos del Contrato")
+        expect(screen.getByText("Contrato")).toBeInTheDocument()
+        expect(screen.queryByText("Garantía")).not.toBeInTheDocument()
+    })
+
+    // §7: el huésped tiene un sobre de TuFirma esperando y el PM pasó a la
+    // firma nativa. El portal sigue diciendo `tufirma`: firma por el correo,
+    // nunca ve el lienzo (sino `/main/sign` responde 422).
+    it("sobre de TuFirma pendiente con la propiedad ya en firma nativa: no muestra el lienzo", async () => {
+        mocks.getPortal.mockResolvedValue({ ...portal(), contract: { ...portal().contract, signingProvider: "tufirma", hasNativeSignature: false } })
+        mocks.getContractPreview.mockResolvedValue({
+            providerSlug: "hitguest_signature",
+            agreement: { uuid: "doc-1", rendered: "<p>Contrato</p>" },
+            guarantee: { rendered: "<p>Garantía</p>" },
+        })
+
+        render(<ContractScreen reservationUuid="reservation-1" basePath="/checkin/reservation-1" />)
+        await screen.findByText("Documentos del Contrato")
+        expect(screen.queryByRole("button", { name: "Dibujar firma de prueba" })).not.toBeInTheDocument()
+        expect(screen.getByText(/Recibirás un correo de/)).toBeInTheDocument()
+
+        fireEvent.click(screen.getByRole("checkbox"))
+        fireEvent.click(screen.getByRole("button", { name: "Aceptar y continuar" }))
+        expect(await screen.findByText("Tarjeta de garantía")).toBeInTheDocument()
+        expect(mocks.signMainGuest).not.toHaveBeenCalled()
+    })
+
     it("sin garantía nada cambia: un solo paso que firma y completa", async () => {
         mocks.getPortal.mockResolvedValue(portal())
         mocks.getContractPreview.mockResolvedValue({

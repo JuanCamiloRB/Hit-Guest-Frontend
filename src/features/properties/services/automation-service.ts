@@ -44,7 +44,7 @@ import type {
     DeliveryRecordChannel,
 } from "../types/automation"
 import { LISTING_OVERRIDE_STATUS } from "../types/automation"
-import { readContractRouting } from "../types/contract-routing"
+import { readContractRouting, type ContractType } from "../types/contract-routing"
 import {
     normalizeAutomationStatus,
     normalizeExecutionOrder,
@@ -203,11 +203,24 @@ export function sanitizeProvider(raw: unknown): Provider | null {
     }
 
     const automationType = readAutomationType(p, params)
+    // Nota 2026-12-23: un mapa por tipo de contrato. TuFirma trae `[]` y un
+    // proveedor que no firma no trae la clave: los dos quedan sin recomendaciones.
+    const rawRecommendations = p.signatureRecommendations ?? p.signature_recommendations
+    const signatureRecommendations: Partial<Record<ContractType, string>> = {}
+    if (rawRecommendations && typeof rawRecommendations === "object" && !Array.isArray(rawRecommendations)) {
+        for (const [type, message] of Object.entries(rawRecommendations as Record<string, unknown>)) {
+            if ((type === "agreement_only" || type === "guarantee_only" || type === "agreement_and_guarantee")
+                && typeof message === "string" && message.trim() !== "") {
+                signatureRecommendations[type] = message.trim()
+            }
+        }
+    }
     return {
         id,
         name,
         description: typeof p.description === "string" ? p.description : null,
         ...(automationType !== undefined ? { automationType } : {}),
+        ...(Object.keys(signatureRecommendations).length > 0 ? { signatureRecommendations } : {}),
         order: typeof p.order === "number" && Number.isFinite(p.order) ? p.order : 0,
         statusProviderId: typeof p.statusProviderId === "number"
             ? p.statusProviderId

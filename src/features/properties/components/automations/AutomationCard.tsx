@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useCallback, useRef } from "react"
-import { Settings2, AlertCircle, AlertTriangle, CheckCircle2, Clock, FileSignature, KeyRound } from "lucide-react"
+import { Settings2, AlertCircle, AlertTriangle, CheckCircle2, Clock, FileSignature, Info, KeyRound } from "lucide-react"
 import { Icon } from "@/components/ui/icon"
 import { Surface,
     Card,
@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { StatusPill } from "@/components/ui/status-pill"
+import { Note } from "@/components/ui/note"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { toast } from "sonner"
@@ -644,6 +645,9 @@ export function AutomationCard({
                                                         <p className="mt-1 pl-11 text-xs text-ink-2">
                                                             {[channel.contractTypeLabel, channel.provider?.label, signatureProviderCost(channel.provider?.slug)].filter(Boolean).join(" · ") || channel.summary}
                                                         </p>
+                                                        {channel.recommendation && (
+                                                            <Note tone="accent" icon={Info} className="mt-1.5 ml-11">{channel.recommendation}</Note>
+                                                        )}
                                                     </div>
                                                     {channel.status === "ready" ? (
                                                         <Icon icon={CheckCircle2} className="text-success" aria-label="Listo" />

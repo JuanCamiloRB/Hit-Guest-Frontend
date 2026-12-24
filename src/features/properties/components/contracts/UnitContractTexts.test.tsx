@@ -173,7 +173,7 @@ describe("UnitContractTexts — texto efectivo y vista desactualizada (auditorí
     const channel = (id: number, name: string, documentUuid: string) => ({
         key: String(id), channel: { id, slug: null, name }, contractType: "agreement_only" as const,
         contractTypeLabel: "Contrato de alquiler", provider: null, document: { uuid: documentUuid, updatedAt: null },
-        status: "ready", statusLabel: "Listo", summary: `${name} · Contrato de alquiler · Firma nativa (en el portal)`,
+        status: "ready", statusLabel: "Listo", summary: `${name} · Contrato de alquiler · Firma nativa (en el portal)`, recommendation: null,
     })
 
     it("dice qué texto firma cada canal según el backend, con su resumen, y deja verlo sin editar", async () => {

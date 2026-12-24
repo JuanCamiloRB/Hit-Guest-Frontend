@@ -167,6 +167,39 @@ function readRequiresBackImage(raw: { requiresBackImage?: unknown; requires_back
     return true
 }
 
+const CONTRACT_TYPES = new Set<ContractPreview["contractType"]>(["agreement_only", "guarantee_only", "agreement_and_guarantee"])
+
+/**
+ * `contract/preview`, campo por campo. Con la firma nativa con garantía (nota
+ * 2026-12-23) «sin contrato» es un `agreement: null` real, y decide si
+ * `/main/sign` lleva `documentUuid`. Un texto mal formado queda en `null`, no
+ * pasa como si fuera válido. Exportada para probarla.
+ */
+export function readContractPreview(raw: unknown): ContractPreview {
+    const preview = raw && typeof raw === "object" ? raw as Record<string, unknown> : {}
+    const rendered = (value: unknown): string | null => typeof value === "string" ? value : null
+    const agreementRaw = preview.agreement && typeof preview.agreement === "object" ? preview.agreement as Record<string, unknown> : null
+    const guaranteeRaw = preview.guarantee && typeof preview.guarantee === "object" ? preview.guarantee as Record<string, unknown> : null
+    const agreementUuid = typeof agreementRaw?.uuid === "string" && agreementRaw.uuid.trim() !== "" ? agreementRaw.uuid : null
+    const agreementText = rendered(agreementRaw?.rendered)
+    const guaranteeText = rendered(guaranteeRaw?.rendered)
+    const agreement = agreementUuid && agreementText !== null ? { uuid: agreementUuid, rendered: agreementText } : null
+    const guarantee = guaranteeText !== null ? { rendered: guaranteeText } : null
+    const declared = preview.contractType ?? preview.contract_type
+    const contractType = CONTRACT_TYPES.has(declared as ContractPreview["contractType"])
+        ? declared as ContractPreview["contractType"]
+        : agreement && guarantee ? "agreement_and_guarantee" : guarantee ? "guarantee_only" : "agreement_only"
+    // El slug se conserva tal cual: uno desconocido no debe leerse como «sin
+    // firma» (`null` dejaría completar sin contrato).
+    const slug = preview.providerSlug ?? preview.provider_slug
+    return {
+        contractType,
+        providerSlug: (typeof slug === "string" ? slug : "") as ContractPreview["providerSlug"],
+        agreement,
+        guarantee,
+    }
+}
+
 async function fetchPollingRead(url: string, init: RequestInit): Promise<Response> {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), POLLING_REQUEST_TIMEOUT_MS)
@@ -428,7 +461,7 @@ export class CheckinService {
      * caller surfaces that as "contact support", not something the guest can fix.
      */
     async getContractPreview(reservationUuid: string): Promise<ContractPreview> {
-        return this.getWithAppToken(`${API_BASE}/checkin/${reservationUuid}/contract/preview`)
+        return readContractPreview(await this.getWithAppToken<unknown>(`${API_BASE}/checkin/${reservationUuid}/contract/preview`))
     }
 
     /**

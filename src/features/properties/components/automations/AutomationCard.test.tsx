@@ -320,7 +320,7 @@ describe("AutomationCard — Contrato", () => {
     })
 
     describe("con `contractRouting` del backend (contrato 2026-10-19)", () => {
-        const channel = (key: string, name: string, slug: string, status: string, statusLabel: string) => ({
+        const channel = (key: string, name: string, slug: string, status: string, statusLabel: string, recommendation: string | null = null) => ({
             key,
             channel: { id: Number(key), slug, name },
             contractType: "agreement_only" as const,
@@ -330,6 +330,7 @@ describe("AutomationCard — Contrato", () => {
             status,
             statusLabel,
             summary: `${name} · Contrato de alquiler · Firma nativa (en el portal)`,
+            recommendation,
         })
 
         it("pinta cada canal con el nombre y los textos del backend, aunque el catálogo no esté", () => {
@@ -356,6 +357,40 @@ describe("AutomationCard — Contrato", () => {
             expect(screen.getByText("Directo")).toBeInTheDocument()
             expect(screen.getByText("Contrato de alquiler · Firma nativa (en el portal) · Puede generar costo")).toBeInTheDocument()
             expect(screen.queryByText(/Canal no identificado|ID guardado/)).toBeNull()
+            expect(screen.getByText("Contrato configurado")).toBeInTheDocument()
+        })
+
+        // Nota 2026-12-23: cada canal trae `recommendation` (texto listo o null).
+        it("muestra la recomendación del backend junto al canal que la trae, y nada en el que no", () => {
+            const text = "Con TuFirma, la firma de la garantía tiene mayor respaldo legal."
+            render(
+                <AutomationCard
+                    {...baseProps}
+                    definition={contractDefinition()}
+                    automation={{
+                        ...perSourceContract(),
+                        contractRouting: {
+                            modeLabel: "Un contrato distinto por canal",
+                            channels: [
+                                channel("21", "Directo", "direct", "ready", "Listo", text),
+                                channel("22", "Airbnb", "airbnb", "ready", "Listo"),
+                            ],
+                            needsAttention: false,
+                            disabled: false,
+                            routingSource: null,
+                            replacedTexts: [],
+                            replacedTextsLabel: null,
+                        },
+                    }}
+                    providers={[signedProvider()]}
+                />,
+            )
+
+            expect(screen.getAllByText(text)).toHaveLength(1)
+            const row = screen.getByText(text).closest("[data-slot=surface]")
+            expect(row).toHaveTextContent("Directo")
+            expect(row).not.toHaveTextContent("Airbnb")
+            // No es un error: no cambia el estado de la tarjeta.
             expect(screen.getByText("Contrato configurado")).toBeInTheDocument()
         })
 

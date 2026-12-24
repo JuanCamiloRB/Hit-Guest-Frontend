@@ -141,4 +141,33 @@ describe("sanitizeProvider", () => {
         // Un objeto incompleto no se fuerza al tipo Provider con un cast.
         expect(sanitizeProvider({ id: 1 })).toBeNull()
     })
+
+    // Nota de backend 2026-12-23: un mapa por tipo de contrato, en la raíz.
+    describe("signatureRecommendations", () => {
+        const base = { id: 1005, name: "Firma nativa", description: null, parameters: { slug: "hitguest_signature" } }
+
+        it("conserva solo tipos conocidos con texto, recortado", () => {
+            const result = sanitizeProvider({ ...base, signatureRecommendations: {
+                guarantee_only: "  Con TuFirma, la firma de la garantía tiene mayor respaldo legal.  ",
+                agreement_and_guarantee: "Con TuFirma, la firma de la garantía tiene mayor respaldo legal.",
+                agreement_only: "   ",
+                otro_tipo: "no",
+            } })
+            expect(result?.signatureRecommendations).toEqual({
+                guarantee_only: "Con TuFirma, la firma de la garantía tiene mayor respaldo legal.",
+                agreement_and_guarantee: "Con TuFirma, la firma de la garantía tiene mayor respaldo legal.",
+            })
+        })
+
+        it("también en snake_case", () => {
+            expect(sanitizeProvider({ ...base, signature_recommendations: { guarantee_only: "Texto" } })?.signatureRecommendations)
+                .toEqual({ guarantee_only: "Texto" })
+        })
+
+        it("`[]` (TuFirma), ausente o sin nada útil = sin la clave", () => {
+            expect(sanitizeProvider({ ...base, signatureRecommendations: [] })).not.toHaveProperty("signatureRecommendations")
+            expect(sanitizeProvider(base)).not.toHaveProperty("signatureRecommendations")
+            expect(sanitizeProvider({ ...base, signatureRecommendations: { guarantee_only: 42 } })).not.toHaveProperty("signatureRecommendations")
+        })
+    })
 })

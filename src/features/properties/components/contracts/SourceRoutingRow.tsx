@@ -1,22 +1,22 @@
 "use client"
 
-import { AlertCircle } from "lucide-react"
+import { AlertCircle, Info } from "lucide-react"
 import { Icon } from "@/components/ui/icon"
 import { cn } from "@/lib/utils"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Label } from "@/components/ui/label"
+import { Note } from "@/components/ui/note"
 import { DocumentEditor } from "../documents/DocumentEditor"
 import { GuaranteePreview } from "./GuaranteePreview"
 import {
     CONTRACT_TYPE_LABELS,
     CONTRACT_TYPE_OWNERS,
-    isNativeSignatureAllowed,
     requiresAgreementDocument,
     requiresGuaranteeText,
     type ContractType,
     type SourceRouting,
 } from "../../types/contract-routing"
-import { providerSupportsContractType, type Provider } from "../../types/automation"
+import { providerSupportsContractType, signatureRecommendation, type Provider } from "../../types/automation"
 import { UnstyledButton } from "@/components/ui/unstyled-button"
 
 const CONTRACT_TYPES = Object.keys(CONTRACT_TYPE_LABELS) as ContractType[]
@@ -61,6 +61,12 @@ export function SourceRoutingRow({
     // Only providers that actually support the CHOSEN contract_type — read
     // from parameters.signature.contract_types, never hardcoded (backend plan §3.2).
     const availableProviders = providers.filter((p) => providerSupportsContractType(p, routing.contract_type))
+    // Qué tipos firma cada proveedor lo dice `contract_types`; si conviene otro,
+    // lo dice el backend con su texto (nota 2026-12-23). Recomienda, no bloquea.
+    const recommendation = signatureRecommendation(
+        providers.find((p) => p.parameters.slug === routing.provider_slug),
+        routing.contract_type,
+    )
 
     const handleContractTypeChange = (contract_type: ContractType) => {
         // A provider valid for the old contract_type may not be valid for the
@@ -120,11 +126,7 @@ export function SourceRoutingRow({
                         ))}
                     </SelectContent>
                 </Select>
-                {!isNativeSignatureAllowed(routing.contract_type) && (
-                    <p className="text-xs text-ink-3">
-                        La garantía de daños solo puede firmarse con TuFirma por ahora.
-                    </p>
-                )}
+                {recommendation && <Note tone="accent" icon={Info}>{recommendation}</Note>}
             </div>
 
             {/* Agreement text */}

@@ -127,6 +127,13 @@ export interface Provider {
   description: string | null
   /** Ver `AutomationTypeValue`. Ausente = el backend no lo informó. */
   automationType?: AutomationTypeValue
+  /**
+   * Solo en proveedores de firma (nota 2026-12-23): por tipo de contrato, una
+   * recomendación ya redactada en el idioma del request («Con TuFirma, la firma
+   * de la garantía tiene mayor respaldo legal.»). Se muestra tal cual y no
+   * bloquea. `[]` o sin la clave = sin recomendaciones (ausente aquí).
+   */
+  signatureRecommendations?: Partial<Record<ContractType, string>>
   parameters: {
     /** Vacío en filas Integration que comparten la tabla pero no son automations. */
     slug: string
@@ -169,6 +176,11 @@ export interface Provider {
 /** Providers whose `parameters.signature` is present — the only ones relevant to contract routing. */
 export function isSignatureProvider(provider: Provider): boolean {
   return provider.parameters?.signature != null
+}
+
+/** La recomendación del backend para firmar `contractType` con `provider`, o `null`. */
+export function signatureRecommendation(provider: Provider | undefined, contractType: ContractType): string | null {
+  return provider?.signatureRecommendations?.[contractType] ?? null
 }
 
 /** Whether `provider` can sign `contractType`, per its own advertised capabilities. */
