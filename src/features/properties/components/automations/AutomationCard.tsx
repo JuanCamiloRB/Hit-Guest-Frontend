@@ -121,7 +121,7 @@ export function AutomationCard({
     // La tarjeta de Contrato NO elige proveedor acá. Quién firma se decide por canal en
     // Documentos (`parameters.by_source[].provider_slug`), que es el único campo
     // que el portal del huésped consume y el único filtrado por
-    // `contract_types` — la firma nativa no puede firmar una garantía. Un
+    // `contract_types` — un proveedor solo firma los tipos que publica ahí. Un
     // selector propio en esta tarjeta escribía otro campo (`provider_id`), no
     // cambiaba quién firma de verdad y habilitaba esa combinación inválida. Acá
     // se muestra lo configurado y se enciende/apaga; nada más.

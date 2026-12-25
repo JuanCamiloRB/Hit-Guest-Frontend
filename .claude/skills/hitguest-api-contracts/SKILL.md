@@ -806,7 +806,7 @@ login de SIRE existen solo por apartamento. Lo que hay:
 | PDF report | Activarlo sin destinatarios **no falla**: queda `completed` con `{"skipped": true, "reason": "no_recipients"}`. Revisar `responsePayload` antes de mostrar «enviado». Cada reenvío **factura de nuevo**. |
 | TTLock | La validación revisa **cada** cerradura; los errores llegan indexados: `parameters.locks.0.lock_id`. |
 | Stripe card | `requires_guarantee: true` — se salta aunque esté activa y se dispare manualmente, si el contrato no exige garantía (422). |
-| Firma nativa | Solo soporta `agreement_only`. `billable: false` — la única gratuita. |
+| Firma nativa | Los tipos que firma salen de `provider.parameters.signature.contract_types`, nunca de una lista del front. Hoy producción publica solo `agreement_only`; con garantía (`agreement_and_guarantee`, `guarantee_only`) ver la nota 2026-12-23 más abajo. `billable: false` — la única gratuita. |
 
 ### ⚠️ Tarifas en la pestaña de automatizaciones (front 2026-11-11; NO verificado por curl)
 
@@ -2245,7 +2245,7 @@ Pendiente con backend: ¿qué es el id 1 en su catálogo, y quién escribió ese
 routing? Ninguna versión de esta pantalla pudo — el picker solo ofrece ids del
 catálogo.
 
-### ⚠️ Firma nativa HIT con garantía — nota backend 2026-12-23 (backend aún no habilitado; front en implementación; NO verificado por curl)
+### ⚠️ Firma nativa HIT con garantía — nota backend 2026-12-23 (backend aún no habilitado; front 2026-12-24, commit `71011cc`; NO verificado por curl)
 
 Plan backend: `20261223_firma-nativa-con-garantia.md`.
 
@@ -2285,11 +2285,31 @@ Plan backend: `20261223_firma-nativa-con-garantia.md`.
 - `contractInfo.signedContractUrl` no cambia. Las descargas históricas imprimen
   únicamente lo firmado, aunque luego cambie la configuración.
 
-Estado frontend observado al registrar esta nota: los tipos de preview ya
-contemplan contrato y garantía, pero el preview todavía requiere normalización
-campo por campo en el límite de red. Hay cambios locales sin commit para los
-puntos críticos; no constituyen confirmación al backend hasta pasar auditoría,
-barra completa y prueba del portal.
+**Cómo quedó en el front (2026-12-24, commit `71011cc`):**
+- Portal (`ContractScreen.tsx`):
+  - el texto firmable es contrato (`agreement.uuid`) **o** garantía; con firma
+    nativa se despliegan todos los documentos antes del lienzo, una sola firma;
+  - `POST /main/sign` = `{guestUuid, signatureImage}` + `documentUuid` solo si
+    hay contrato (`SignMainGuestPayload.documentUuid?`);
+  - quién firma: `contractInfo.signingProvider` si es externo (TuFirma
+    pendiente conserva la autoridad, sin lienzo), si no `preview.providerSlug`;
+  - la casilla de aceptación nombra lo que se firma (contrato, garantía o
+    ambos).
+- `readContractPreview` (`checkin-service.ts`) normaliza el preview en el
+  límite de red: `agreement` necesita `uuid` no vacío y `rendered` texto;
+  `guarantee` necesita `rendered` texto; si no, `null`.
+- Panel: `Provider.signatureRecommendations` (`sanitizeProvider`, solo objeto
+  plano, tipos conocidos con texto) y `channels[].recommendation`
+  (`contract-routing.ts`) se muestran con `Note` en Documentos
+  (`SourceRoutingRow`) y en la tarjeta (`AutomationCard`). Se quitó
+  `isNativeSignatureAllowed` y la pista fija «solo TuFirma».
+- Pruebas: `ContractScreen.test.tsx`, `contract-preview.test.ts`,
+  `SourceRoutingRow.test.tsx`, `sanitize-provider.test.ts`,
+  `contract-routing.test.ts`, `AutomationCard.test.tsx`. Chrome (1366 y
+  390 px) con la API simulada: portal y panel.
+- ⚠️ Antes de pedirle al backend que habilite la opción: confirmar que
+  `71011cc` está desplegado. Siguen abiertos el `code` de «contrato cambió» y
+  el `contract.status` / `preview.providerSlug` de la transición TuFirma.
 
 ### Firma nativa — request/response de `/main/sign` (primera firma real: 2026-08-14)
 
